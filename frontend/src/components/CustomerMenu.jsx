@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Pizza as PizzaIcon, Mail, Lock, Eye, EyeOff, User, Phone, MapPin, Hash, LogOut } from "lucide-react";
+import { ArrowLeft, Pizza as PizzaIcon, Mail, Lock, Eye, EyeOff, User, Phone, MapPin, Hash, LogOut, ShoppingCart, Plus, Minus, CreditCard, Banknote, ReceiptText, CheckCircle2 } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const ease = [0.16, 1, 0.3, 1];
@@ -14,6 +15,24 @@ const inputClass =
   "w-full rounded-lg border border-white/10 bg-white/[0.03] py-3.5 pl-11 pr-4 text-sm text-white placeholder:text-neutral-600 font-body tracking-wide transition-colors duration-300 focus:border-[#d4af37]/70 focus:outline-none focus:ring-1 focus:ring-[#d4af37]/50";
 
 const labelClass = "mb-2 block text-xs uppercase tracking-[0.2em] text-neutral-500 font-body";
+
+const ORDER_STATUS_LABELS = {
+  ricevuto: "Ricevuto",
+  in_preparazione: "In Preparazione",
+  in_consegna: "In Consegna",
+  consegnato: "Consegnato",
+};
+const ORDER_STATUS_STYLES = {
+  ricevuto: "border-white/20 bg-white/[0.05] text-neutral-300",
+  in_preparazione: "border-[#d4af37]/50 bg-[#d4af37]/10 text-[#d4af37]",
+  in_consegna: "border-orange-400/50 bg-orange-400/10 text-orange-300",
+  consegnato: "border-emerald-500/40 bg-emerald-500/10 text-emerald-400",
+};
+const PAYMENT_LABELS = {
+  pagato: "Pagato online",
+  pending: "Pagamento in attesa",
+  alla_consegna: "Pagamento alla consegna",
+};
 
 function formatApiErrorDetail(detail, fallback) {
   if (detail == null) return fallback;
@@ -51,6 +70,16 @@ export const CustomerMenu = () => {
   const [address, setAddress] = useState("");
   const [streetNumber, setStreetNumber] = useState("");
 
+  const [cart, setCart] = useState({});
+  const [cartOpen, setCartOpen] = useState(false);
+  const [step, setStep] = useState("cart");
+  const [paymentMethod, setPaymentMethod] = useState("carta");
+  const [orderNote, setOrderNote] = useState("");
+  const [ordering, setOrdering] = useState(false);
+  const [orderError, setOrderError] = useState("");
+  const [orders, setOrders] = useState([]);
+  const [orderPlaced, setOrderPlaced] = useState(false);
+
   const loadMenu = useCallback(async () => {
     setPizzasLoading(true);
     try {
@@ -63,6 +92,15 @@ export const CustomerMenu = () => {
     }
   }, []);
 
+  const loadOrders = useCallback(async () => {
+    try {
+      const { data } = await axios.get(`${API}/orders/mine`, { withCredentials: true });
+      setOrders(data);
+    } catch (e) {
+      console.error(e);
+    }
+  }, []);
+
   useEffect(() => {
     axios
       .get(`${API}/auth/me`, { withCredentials: true })
@@ -70,12 +108,13 @@ export const CustomerMenu = () => {
         if (res.data.role === "customer") {
           setCustomer(res.data);
           loadMenu();
+          loadOrders();
         } else {
           setCustomer(null);
         }
       })
       .catch(() => setCustomer(null));
-  }, [loadMenu]);
+  }, [loadMenu, loadOrders]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -98,6 +137,7 @@ export const CustomerMenu = () => {
       const { data } = await axios.post(url, payload, { withCredentials: true });
       setCustomer(data);
       loadMenu();
+      loadOrders();
     } catch (err) {
       setError(formatApiErrorDetail(err.response?.data?.detail, "Credenziali non valide"));
     } finally {
@@ -114,6 +154,61 @@ export const CustomerMenu = () => {
     setCustomer(null);
     setPassword("");
     setError("");
+    setCart({});
+    setOrders([]);
+    setOrderPlaced(false);
+  };
+
+  const addToCart = (pizza) => {
+    setCart((prev) => ({
+      ...prev,
+      [pizza.id]: { pizza, qty: (prev[pizza.id]?.qty || 0) + 1 },
+    }));
+  };
+
+  const changeQty = (pizzaId, delta) => {
+    setCart((prev) => {
+      const entry = prev[pizzaId];
+      if (!entry) return prev;
+      const qty = entry.qty + delta;
+      const next = { ...prev };
+      if (qty <= 0) delete next[pizzaId];
+      else next[pizzaId] = { ...entry, qty };
+      return next;
+    });
+  };
+
+  const cartCount = useMemo(() => Object.values(cart).reduce((a, c) => a + c.qty, 0), [cart]);
+  const cartTotal = useMemo(
+    () => Object.values(cart).reduce((a, c) => a + c.qty * c.pizza.price, 0),
+    [cart]
+  );
+
+  const handleCheckout = async () => {
+    setOrderError("");
+    setOrdering(true);
+    try {
+      const items = Object.values(cart).map((c) => ({ pizza_id: c.pizza.id, quantity: c.qty }));
+      const { data } = await axios.post(
+        `${API}/orders/checkout`,
+        { items, payment_method: paymentMethod, origin_url: window.location.origin, note: orderNote },
+        { withCredentials: true }
+      );
+      if (data.checkout_url) {
+        window.location.href = data.checkout_url;
+        return;
+      }
+      setCart({});
+      setCartOpen(false);
+      setStep("cart");
+      setOrderNote("");
+      setOrderPlaced(true);
+      loadOrders();
+    } catch (err) {
+      setOrderError(formatApiErrorDetail(err.response?.data?.detail, "Errore durante l'ordine"));
+    } finally {
+      setOrdering(false);
+    }
   };
 
   const eyeButton = (
@@ -273,6 +368,23 @@ export const CustomerMenu = () => {
             </p>
           </motion.div>
 
+          <AnimatePresence>
+            {orderPlaced && (
+              <motion.div
+                data-testid="order-placed-banner"
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                className="mt-8 flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-5 py-4"
+              >
+                <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" strokeWidth={1.5} />
+                <p className="text-sm text-emerald-300 font-body">
+                  Ordine ricevuto! Pagherai alla consegna. Segui lo stato qui sotto.
+                </p>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           {pizzasLoading && (
             <p className="mt-16 text-center text-xs uppercase tracking-[0.3em] text-neutral-500 font-body">
               Caricamento menù…
@@ -334,14 +446,240 @@ export const CustomerMenu = () => {
                         ))}
                       </div>
                     )}
+                    <motion.button
+                      data-testid={`add-to-cart-${pizza.id}`}
+                      onClick={() => addToCart(pizza)}
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.96 }}
+                      className="mt-2 flex w-full items-center justify-center gap-2 rounded-full border border-[#d4af37]/40 bg-[#d4af37]/10 px-4 py-2.5 text-xs font-body font-medium uppercase tracking-[0.2em] text-[#d4af37] transition-colors duration-300 hover:bg-[#d4af37] hover:text-[#0a0a0a] focus:outline-none focus:ring-1 focus:ring-[#d4af37]"
+                    >
+                      <Plus className="h-4 w-4" strokeWidth={1.5} />
+                      Aggiungi{cart[pizza.id] ? ` · ${cart[pizza.id].qty}` : ""}
+                    </motion.button>
                   </div>
                 </motion.article>
               ))}
             </AnimatePresence>
           </div>
+
+          {orders.length > 0 && (
+            <section data-testid="my-orders" className="mt-16 pb-24">
+              <p className="text-xs uppercase tracking-[0.3em] text-neutral-500 font-body">I tuoi ordini</p>
+              <h2 className="mt-3 font-heading text-3xl md:text-4xl tracking-tight text-white">
+                Stato degli <span className="italic text-[#d4af37]">Ordini</span>
+              </h2>
+              <div className="mt-8 flex flex-col gap-4">
+                {orders.map((o) => (
+                  <motion.article
+                    key={o.id}
+                    data-testid={`order-card-${o.id}`}
+                    initial={{ opacity: 0, y: 16 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.45, ease }}
+                    className="rounded-2xl border border-white/10 bg-white/[0.04] px-6 py-5 backdrop-blur-xl"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div className="flex items-center gap-4">
+                        <span className="flex h-10 w-10 items-center justify-center rounded-full border border-[#d4af37]/30 bg-[#d4af37]/10">
+                          <ReceiptText className="h-4 w-4 text-[#d4af37]" strokeWidth={1.5} />
+                        </span>
+                        <div>
+                          <p className="font-body text-sm text-white">
+                            {o.items.map((it) => `${it.quantity}× ${it.name}`).join(", ")}
+                          </p>
+                          <p className="mt-1 text-xs text-neutral-500 font-body">
+                            Totale {formatPrice(o.total)} · {PAYMENT_LABELS[o.payment_status] || o.payment_status}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        data-testid={`order-status-badge-${o.id}`}
+                        className={`rounded-full border px-3 py-1 text-xs uppercase tracking-[0.15em] font-body ${ORDER_STATUS_STYLES[o.status] || ORDER_STATUS_STYLES.ricevuto}`}
+                      >
+                        {ORDER_STATUS_LABELS[o.status] || o.status}
+                      </span>
+                    </div>
+                  </motion.article>
+                ))}
+              </div>
+            </section>
+          )}
         </>
       )}
+
+      <AnimatePresence>
+        {customer && cartCount > 0 && !cartOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: 40 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 40 }}
+            transition={{ duration: 0.4, ease }}
+            className="fixed bottom-6 left-1/2 z-40 -translate-x-1/2"
+          >
+            <button
+              data-testid="checkout-open-button"
+              onClick={() => { setCartOpen(true); setStep("cart"); }}
+              className="flex items-center gap-4 rounded-full border border-[#d4af37]/50 bg-[#141414]/95 px-6 py-4 shadow-[0_20px_60px_-10px_rgba(0,0,0,0.9)] backdrop-blur-xl transition-colors duration-300 hover:border-[#d4af37] focus:outline-none focus:ring-2 focus:ring-[#d4af37]/60"
+            >
+              <span className="relative flex items-center">
+                <ShoppingCart className="h-5 w-5 text-[#d4af37]" strokeWidth={1.5} />
+                <span className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-[#d4af37] text-[10px] font-medium text-[#0a0a0a]">
+                  {cartCount}
+                </span>
+              </span>
+              <span className="text-sm text-neutral-300 font-body">{formatPrice(cartTotal)}</span>
+              <span className="text-xs font-medium uppercase tracking-[0.2em] text-[#d4af37] font-body">
+                Vai alla Cassa
+              </span>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <Dialog open={cartOpen} onOpenChange={setCartOpen}>
+        <DialogContent
+          data-testid="cart-dialog"
+          className="max-h-[90vh] overflow-y-auto border-white/10 bg-[#111111] text-white sm:rounded-2xl"
+        >
+          <DialogHeader>
+            <DialogTitle className="font-heading text-3xl tracking-tight text-white">
+              {step === "cart" ? (
+                <>Il tuo <span className="italic text-[#d4af37]">Carrello</span></>
+              ) : (
+                <>Metodo di <span className="italic text-[#d4af37]">Pagamento</span></>
+              )}
+            </DialogTitle>
+            <DialogDescription className="text-sm text-neutral-500 font-body">
+              {step === "cart"
+                ? "Controlla le pizze scelte prima di procedere."
+                : "Scegli come pagare il tuo ordine."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {step === "cart" ? (
+            <div className="flex flex-col gap-4">
+              {Object.values(cart).map(({ pizza, qty }) => (
+                <div
+                  key={pizza.id}
+                  data-testid={`cart-item-${pizza.id}`}
+                  className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-heading text-xl text-white">{pizza.name}</p>
+                    <p className="text-xs text-neutral-500 font-body">{formatPrice(pizza.price)} cad.</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <button
+                      data-testid={`cart-decrease-${pizza.id}`}
+                      onClick={() => changeQty(pizza.id, -1)}
+                      aria-label={`Riduci ${pizza.name}`}
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 text-neutral-300 transition-colors duration-300 hover:border-[#d4af37]/60 hover:text-[#d4af37] focus:outline-none focus:ring-1 focus:ring-[#d4af37]"
+                    >
+                      <Minus className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </button>
+                    <span className="w-5 text-center text-sm text-white font-body">{qty}</span>
+                    <button
+                      data-testid={`cart-increase-${pizza.id}`}
+                      onClick={() => changeQty(pizza.id, 1)}
+                      aria-label={`Aumenta ${pizza.name}`}
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 text-neutral-300 transition-colors duration-300 hover:border-[#d4af37]/60 hover:text-[#d4af37] focus:outline-none focus:ring-1 focus:ring-[#d4af37]"
+                    >
+                      <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+              <div className="flex items-center justify-between border-t border-white/10 pt-4">
+                <span className="text-xs uppercase tracking-[0.2em] text-neutral-500 font-body">Totale</span>
+                <span data-testid="cart-total" className="font-heading text-3xl text-[#d4af37]">
+                  {formatPrice(cartTotal)}
+                </span>
+              </div>
+              <motion.button
+                data-testid="proceed-to-payment-button"
+                onClick={() => setStep("pay")}
+                whileHover={{ scale: 1.01 }}
+                whileTap={{ scale: 0.97 }}
+                className="w-full rounded-full bg-[#d4af37] px-6 py-4 text-sm font-body font-medium uppercase tracking-[0.25em] text-[#0a0a0a] transition-colors duration-300 hover:bg-[#e3c158] focus:outline-none focus:ring-2 focus:ring-[#d4af37]/60"
+              >
+                Prosegui al Pagamento
+              </motion.button>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              <button
+                type="button"
+                data-testid="pay-card-option"
+                onClick={() => setPaymentMethod("carta")}
+                className={`flex items-center gap-4 rounded-xl border px-5 py-4 text-left transition-colors duration-300 focus:outline-none focus:ring-1 focus:ring-[#d4af37] ${
+                  paymentMethod === "carta"
+                    ? "border-[#d4af37]/70 bg-[#d4af37]/10"
+                    : "border-white/10 bg-white/[0.03] hover:border-white/25"
+                }`}
+              >
+                <CreditCard className="h-5 w-5 shrink-0 text-[#d4af37]" strokeWidth={1.5} />
+                <span>
+                  <span className="block text-sm text-white font-body">Carta Online</span>
+                  <span className="block text-xs text-neutral-500 font-body">Pagamento sicuro con Stripe</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                data-testid="pay-cash-option"
+                onClick={() => setPaymentMethod("contrassegno")}
+                className={`flex items-center gap-4 rounded-xl border px-5 py-4 text-left transition-colors duration-300 focus:outline-none focus:ring-1 focus:ring-[#d4af37] ${
+                  paymentMethod === "contrassegno"
+                    ? "border-[#d4af37]/70 bg-[#d4af37]/10"
+                    : "border-white/10 bg-white/[0.03] hover:border-white/25"
+                }`}
+              >
+                <Banknote className="h-5 w-5 shrink-0 text-[#d4af37]" strokeWidth={1.5} />
+                <span>
+                  <span className="block text-sm text-white font-body">Alla Consegna</span>
+                  <span className="block text-xs text-neutral-500 font-body">Paghi in contanti al fattorino</span>
+                </span>
+              </button>
+
+              <div>
+                <label htmlFor="order-note-input" className={labelClass}>Nota per la pizzeria (facoltativa)</label>
+                <input
+                  id="order-note-input"
+                  data-testid="order-note-input"
+                  type="text"
+                  placeholder="Es. senza origano, campanello rotto…"
+                  value={orderNote}
+                  onChange={(e) => setOrderNote(e.target.value)}
+                  className="w-full rounded-lg border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white placeholder:text-neutral-600 font-body transition-colors duration-300 focus:border-[#d4af37]/70 focus:outline-none focus:ring-1 focus:ring-[#d4af37]/50"
+                />
+              </div>
+
+              {orderError && (
+                <p data-testid="order-error" className="rounded-lg border border-[#ff453a]/30 bg-[#ff453a]/10 px-4 py-3 text-sm text-[#ff6b61] font-body">
+                  {orderError}
+                </p>
+              )}
+
+              <div className="flex items-center justify-between border-t border-white/10 pt-4">
+                <span className="text-xs uppercase tracking-[0.2em] text-neutral-500 font-body">Totale</span>
+                <span className="font-heading text-3xl text-[#d4af37]">{formatPrice(cartTotal)}</span>
+              </div>
+
+              <motion.button
+                data-testid="confirm-order-button"
+                onClick={handleCheckout}
+                disabled={ordering}
+                whileHover={{ scale: 1.01 }}
+                whileTap={{ scale: 0.97 }}
+                className="w-full rounded-full bg-[#d4af37] px-6 py-4 text-sm font-body font-medium uppercase tracking-[0.25em] text-[#0a0a0a] transition-colors duration-300 hover:bg-[#e3c158] focus:outline-none focus:ring-2 focus:ring-[#d4af37]/60 disabled:opacity-60"
+              >
+                {ordering ? "Attendere…" : paymentMethod === "carta" ? "Paga con Carta" : "Conferma Ordine"}
+              </motion.button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </main>
   );
 };
+
 

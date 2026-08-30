@@ -10,6 +10,7 @@ import uuid
 import logging
 import bcrypt
 import jwt
+import stripe
 import requests
 from datetime import datetime, timezone, timedelta
 from typing import Optional
@@ -513,6 +514,214 @@ async def serve_file(path: str):
     except Exception:
         raise HTTPException(status_code=404, detail="File non trovato")
     return Response(content=data, media_type=record.get("content_type", content_type))
+
+
+# --- Ordini & Pagamenti Stripe ---
+stripe.api_key = os.environ.get("STRIPE_SECRET_KEY") or "sk_test_emergent"
+STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+ORDER_STATUSES = ("ricevuto", "in_preparazione", "in_consegna", "consegnato")
+
+
+class OrderItemIn(BaseModel):
+    pizza_id: str
+    quantity: int
+
+
+class CheckoutIn(BaseModel):
+    items: list[OrderItemIn]
+    payment_method: str
+    origin_url: str
+    note: str = ""
+
+
+class OrderStatusIn(BaseModel):
+    status: str
+
+
+def serialize_order(doc: dict) -> dict:
+    created = doc.get("created_at")
+    return {
+        "id": str(doc["_id"]),
+        "customer_name": doc.get("customer_name", ""),
+        "phone": doc.get("phone", ""),
+        "address": doc.get("address", ""),
+        "street_number": doc.get("street_number", ""),
+        "items": doc.get("items", []),
+        "total": doc.get("total", 0.0),
+        "payment_method": doc.get("payment_method", ""),
+        "payment_status": doc.get("payment_status", ""),
+        "status": doc.get("status", "ricevuto"),
+        "note": doc.get("note", ""),
+        "created_at": created.isoformat() if created else None,
+    }
+
+
+@api_router.post("/orders/checkout", status_code=201)
+async def create_order_checkout(body: CheckoutIn, user: dict = Depends(get_current_user)):
+    if user["role"] != "customer":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    if body.payment_method not in ("carta", "contrassegno"):
+        raise HTTPException(status_code=400, detail="Metodo di pagamento non valido")
+    if not body.items:
+        raise HTTPException(status_code=400, detail="Carrello vuoto")
+
+    items = []
+    total = 0.0
+    for it in body.items:
+        if it.quantity < 1 or it.quantity > 20:
+            raise HTTPException(status_code=400, detail="Quantità non valida")
+        try:
+            pizza = await db.pizzas.find_one({"_id": ObjectId(it.pizza_id)})
+        except Exception:
+            pizza = None
+        if not pizza or not pizza.get("available", True):
+            raise HTTPException(status_code=400, detail="Una pizza nel carrello non è più disponibile")
+        items.append(
+            {"pizza_id": it.pizza_id, "name": pizza["name"], "price": pizza["price"], "quantity": it.quantity}
+        )
+        total += pizza["price"] * it.quantity
+    total = round(total, 2)
+
+    order_doc = {
+        "customer_id": user["id"],
+        "customer_name": user.get("name", ""),
+        "phone": user.get("phone", ""),
+        "address": user.get("address", ""),
+        "street_number": user.get("street_number", ""),
+        "items": items,
+        "total": total,
+        "payment_method": body.payment_method,
+        "payment_status": "pending" if body.payment_method == "carta" else "alla_consegna",
+        "status": "ricevuto",
+        "note": body.note.strip(),
+        "created_at": datetime.now(timezone.utc),
+    }
+
+    if body.payment_method == "contrassegno":
+        result = await db.orders.insert_one(order_doc)
+        order_doc["_id"] = result.inserted_id
+        return {"order": serialize_order(order_doc), "checkout_url": None}
+
+    result = await db.orders.insert_one(order_doc)
+    order_id = str(result.inserted_id)
+    line_items = [
+        {
+            "quantity": it["quantity"],
+            "price_data": {
+                "currency": "eur",
+                "unit_amount": int(round(it["price"] * 100)),
+                "product_data": {"name": it["name"], "tax_code": "txcd_40060003"},
+            },
+        }
+        for it in items
+    ]
+    session = stripe.checkout.Session.create(
+        line_items=line_items,
+        mode="payment",
+        success_url=f"{body.origin_url}/payment/success?session_id={{CHECKOUT_SESSION_ID}}",
+        cancel_url=f"{body.origin_url}/payment/cancel",
+        automatic_tax={"enabled": True},
+        billing_address_collection="required",
+        metadata={"order_id": order_id, "user_id": user["id"]},
+    )
+    await db.orders.update_one({"_id": result.inserted_id}, {"$set": {"stripe_session_id": session.id}})
+    await db.payment_transactions.insert_one(
+        {
+            "session_id": session.id,
+            "order_id": order_id,
+            "user_id": user["id"],
+            "amount": total,
+            "currency": "eur",
+            "status": "initiated",
+            "payment_status": "pending",
+            "created_at": datetime.now(timezone.utc),
+            "updated_at": datetime.now(timezone.utc),
+        }
+    )
+    order_doc["_id"] = result.inserted_id
+    return {"order": serialize_order(order_doc), "checkout_url": session.url, "session_id": session.id}
+
+
+async def mark_payment_paid(session_id: str, extra: dict = None):
+    update = {"status": "completed", "payment_status": "paid", "updated_at": datetime.now(timezone.utc)}
+    if extra:
+        update.update(extra)
+    result = await db.payment_transactions.update_one(
+        {"session_id": session_id, "payment_status": {"$ne": "paid"}}, {"$set": update}
+    )
+    if result.modified_count:
+        await db.orders.update_one(
+            {"stripe_session_id": session_id}, {"$set": {"payment_status": "pagato"}}
+        )
+
+
+@api_router.get("/payments/status/{session_id}")
+async def payment_status(session_id: str):
+    record = await db.payment_transactions.find_one({"session_id": session_id})
+    if not record:
+        raise HTTPException(status_code=404, detail="Transazione non trovata")
+    if record.get("payment_status") != "paid":
+        try:
+            s = stripe.checkout.Session.retrieve(session_id)
+            if s.payment_status == "paid" or s.status == "complete":
+                await mark_payment_paid(session_id, {"stripe_payment_intent_id": s.payment_intent})
+                record = await db.payment_transactions.find_one({"session_id": session_id})
+        except stripe.error.StripeError:
+            pass
+    return {
+        "session_id": record["session_id"],
+        "status": record["status"],
+        "payment_status": record["payment_status"],
+    }
+
+
+@api_router.post("/stripe/webhook")
+async def stripe_webhook(request: Request):
+    payload = await request.body()
+    sig = request.headers.get("stripe-signature", "")
+    try:
+        event = stripe.Webhook.construct_event(payload, sig, STRIPE_WEBHOOK_SECRET)
+    except stripe.error.SignatureVerificationError:
+        raise HTTPException(status_code=400, detail="Invalid signature")
+    obj, t = event["data"]["object"], event["type"]
+    if t in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+        await mark_payment_paid(obj["id"], {"stripe_payment_intent_id": obj.get("payment_intent")})
+    elif t in ("checkout.session.async_payment_failed", "checkout.session.expired"):
+        new_status = "failed" if "failed" in t else "expired"
+        await db.payment_transactions.update_one(
+            {"session_id": obj["id"]},
+            {"$set": {"status": new_status, "payment_status": new_status, "updated_at": datetime.now(timezone.utc)}},
+        )
+    return {"status": "ok"}
+
+
+@api_router.get("/orders/mine")
+async def my_orders(user: dict = Depends(get_current_user)):
+    if user["role"] != "customer":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    docs = await db.orders.find({"customer_id": user["id"]}).sort("created_at", -1).to_list(100)
+    return [serialize_order(d) for d in docs]
+
+
+@api_router.get("/orders")
+async def list_orders(user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    docs = await db.orders.find().sort("created_at", -1).to_list(500)
+    return [serialize_order(d) for d in docs]
+
+
+@api_router.patch("/orders/{order_id}/status")
+async def update_order_status(order_id: str, body: OrderStatusIn, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    if body.status not in ORDER_STATUSES:
+        raise HTTPException(status_code=400, detail="Stato non valido")
+    result = await db.orders.update_one({"_id": ObjectId(order_id)}, {"$set": {"status": body.status}})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Ordine non trovato")
+    doc = await db.orders.find_one({"_id": ObjectId(order_id)})
+    return serialize_order(doc)
 
 
 app.include_router(api_router)

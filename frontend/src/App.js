@@ -5,6 +5,8 @@ import { WelcomePage } from "@/components/WelcomePage";
 import { AdminApp } from "@/components/AdminApp";
 import { CustomerMenu } from "@/components/CustomerMenu";
 import { RiderArea } from "@/components/RiderArea";
+import { PaymentSuccess } from "@/components/PaymentSuccess";
+import { PaymentCancel } from "@/components/PaymentCancel";
 
 function App() {
   return (
@@ -16,6 +18,8 @@ function App() {
           <Route path="/gestionale" element={<AdminApp />} />
           <Route path="/ordina" element={<CustomerMenu />} />
           <Route path="/consegne" element={<RiderArea />} />
+          <Route path="/payment/success" element={<PaymentSuccess />} />
+          <Route path="/payment/cancel" element={<PaymentCancel />} />
         </Routes>
       </BrowserRouter>
     </div>
