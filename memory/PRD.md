@@ -24,9 +24,10 @@ Pagina di Login riservata all'Amministratore per un'applicazione di gestione piz
 - 2026-08-30: Login reale JWT + PIN con backend, seed admin (admin@pizzeria.it), schermata login award-style con reveal animato del titolo, pannello benvenuto con logout, lockout brute-force.
 - 2026-08-30: Gestione Menu — CRUD pizze (nome, descrizione, prezzo, ingredienti, foto) con upload immagini su object storage Emergent (max 5 MB, JPG/PNG/WebP), servite via GET /api/files/{path}. Endpoint: GET/POST /api/pizzas, PUT/DELETE /api/pizzas/{id}, POST /api/upload. UI: sezione "Le tue Pizze" nel pannello admin con dialog di creazione/modifica, eliminazione con conferma, empty state.
 - 2026-08-30: Disponibilità Pizza — campo `available` sul modello, endpoint PATCH /api/pizzas/{id}/availability (admin-only), toggle one-touch su ogni scheda con overlay "Esaurita" sulla foto e stato persistente.
+- 2026-08-30: Portale multi-ruolo — pagina di benvenuto responsive su `/` con 3 accessi: "Ordina la tua Pizza" (cliente → /ordina, vetrina menù pubblica con foto/prezzi/esaurite), "Gestionale Pizzeria" (admin → /gestionale, login Email+Password+PIN + dashboard), "Area Consegne" (fattorino → /consegne, pagina "in arrivo" in attesa del login fattorini). Routing con react-router, sfondo ambiente condiviso, link "Torna alla Home" su ogni area.
 
 ## Backlog
-- P0: —
+- P0: Login Fattorino (ruolo rider, credenziali dedicate, area consegne funzionante)
 - P1: Gestione ordini, Gestione prenotazioni tavoli
 - P2: Cambio password/PIN self-service, log accessi, ruoli staff multipli, refresh token rotation UI, riordino pizze drag&drop
 

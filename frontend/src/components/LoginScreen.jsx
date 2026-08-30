@@ -214,14 +214,23 @@ export const LoginScreen = ({ onSubmit, error, loading }) => {
         </form>
       </div>
 
-      <motion.p
+      <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.8, delay: 1.2 }}
-        className="mt-8 text-center text-xs text-neutral-600 font-body tracking-wide"
+        className="mt-8 flex flex-col items-center gap-3"
       >
-        Accesso monitorato · Solo personale autorizzato
-      </motion.p>
+        <p className="text-center text-xs text-neutral-600 font-body tracking-wide">
+          Accesso monitorato · Solo personale autorizzato
+        </p>
+        <a
+          href="/"
+          data-testid="back-home-link"
+          className="text-xs uppercase tracking-[0.2em] text-neutral-500 font-body transition-colors duration-300 hover:text-[#d4af37] focus:outline-none focus:ring-1 focus:ring-[#d4af37]"
+        >
+          ← Torna alla Home
+        </a>
+      </motion.div>
     </motion.div>
   );
 };
