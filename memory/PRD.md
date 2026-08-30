@@ -42,6 +42,8 @@ Pagina di Login riservata all'Amministratore per un'applicazione di gestione piz
 - 2026-08-30: Allineamento Brand — "Pizzeria Siciliana" ovunque nell'interfaccia (home, login admin, area cliente, area fattorini, export PDF/CSV).
 - 2026-08-30: Giorni di Chiusura — closed_days (0=lun..6=dom) nelle settings, chips Lun-Dom nel gestionale, enforcement server su ordini e prenotazioni (400 "giorno di riposo"), fasce checkout filtrate.
 - 2026-08-30: Notifiche Push Web (VAPID + pywebpush) — GET /api/push/public-key, POST /api/push/subscribe (rider), notify_rider() su assegnazione consegna (da ordine e manuale), cleanup subscription morte (404/410), SW con listener push + notificationclick (apre /consegne). UI rider: auto-iscrizione se permesso concesso, bottone "Attiva Notifiche", chip di stato. NOTA: nel browser di test le notifiche sono bloccate — consegna reale da verificare su smartphone (iOS richiede app installata in Home, iOS 16.4+).
+- 2026-08-30: Push per i Clienti — stesso flusso di iscrizione nell'area cliente (bottone "Attiva Notifiche" in alto); notifica "Il tuo ordine è in consegna · La tua pizza sta arrivando!" inviata quando l'ordine passa a in_consegna (via PATCH status o assegnazione fattorino).
+- 2026-08-30: Reset Password Fattorino — POST /api/riders/{id}/reset-password (admin, min 6 caratteri); UI: pulsante "Reimposta" su ogni fattorino con form inline e conferma "Password aggiornata".
 
 ## Backlog
 - P0: —

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
-import { Bike, UserPlus, Trash2, Eye, EyeOff } from "lucide-react";
+import { Bike, UserPlus, Trash2, Eye, EyeOff, KeyRound } from "lucide-react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const ease = [0.16, 1, 0.3, 1];
@@ -18,6 +18,9 @@ export const RiderManager = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [confirmId, setConfirmId] = useState(null);
+  const [resetId, setResetId] = useState(null);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetMessage, setResetMessage] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -75,6 +78,27 @@ export const RiderManager = () => {
       const d = err.response?.data?.detail;
       setError(typeof d === "string" ? d : "Errore durante la rimozione");
       setConfirmId(null);
+    }
+  };
+
+  const handleReset = async (id) => {
+    setResetMessage("");
+    if (resetPassword.length < 6) {
+      setResetMessage("La password deve avere almeno 6 caratteri");
+      return;
+    }
+    try {
+      await axios.post(
+        `${API}/riders/${id}/reset-password`,
+        { password: resetPassword },
+        { withCredentials: true }
+      );
+      setResetMessage("Password aggiornata");
+      setResetPassword("");
+      setTimeout(() => setResetId(null), 1500);
+    } catch (err) {
+      const d = err.response?.data?.detail;
+      setResetMessage(typeof d === "string" ? d : "Errore durante il reset");
     }
   };
 
@@ -176,25 +200,69 @@ export const RiderManager = () => {
                   <p className="text-xs text-neutral-400 font-body">{r.email}</p>
                 </div>
               </div>
-              {confirmId === r.id ? (
+              <div className="flex flex-wrap items-center gap-3">
                 <button
-                  data-testid={`rider-confirm-delete-${r.id}`}
-                  onClick={() => handleDelete(r.id)}
-                  className="flex items-center gap-2 rounded-full border border-[#ff453a]/50 bg-[#ff453a]/10 px-4 py-2 text-xs uppercase tracking-[0.15em] text-[#ff6b61] font-body transition-colors duration-300 hover:bg-[#ff453a]/20 focus:outline-none focus:ring-1 focus:ring-[#ff453a]"
+                  data-testid={`rider-reset-button-${r.id}`}
+                  onClick={() => {
+                    setResetId(resetId === r.id ? null : r.id);
+                    setResetPassword("");
+                    setResetMessage("");
+                  }}
+                  aria-label={`Reimposta password di ${r.name}`}
+                  className="flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-xs uppercase tracking-[0.15em] text-neutral-400 font-body transition-colors duration-300 hover:border-[#d4af37]/60 hover:text-[#d4af37] focus:outline-none focus:ring-1 focus:ring-[#d4af37]"
                 >
-                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                  Conferma
+                  <KeyRound className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  Reimposta
                 </button>
-              ) : (
-                <button
-                  data-testid={`rider-delete-button-${r.id}`}
-                  onClick={() => setConfirmId(r.id)}
-                  aria-label={`Rimuovi ${r.name}`}
-                  className="flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-xs uppercase tracking-[0.15em] text-neutral-500 font-body transition-colors duration-300 hover:border-[#ff453a]/50 hover:text-[#ff6b61] focus:outline-none focus:ring-1 focus:ring-[#ff453a]"
-                >
-                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                  Rimuovi
-                </button>
+                {confirmId === r.id ? (
+                  <button
+                    data-testid={`rider-confirm-delete-${r.id}`}
+                    onClick={() => handleDelete(r.id)}
+                    className="flex items-center gap-2 rounded-full border border-[#ff453a]/50 bg-[#ff453a]/10 px-4 py-2 text-xs uppercase tracking-[0.15em] text-[#ff6b61] font-body transition-colors duration-300 hover:bg-[#ff453a]/20 focus:outline-none focus:ring-1 focus:ring-[#ff453a]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    Conferma
+                  </button>
+                ) : (
+                  <button
+                    data-testid={`rider-delete-button-${r.id}`}
+                    onClick={() => setConfirmId(r.id)}
+                    aria-label={`Rimuovi ${r.name}`}
+                    className="flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-xs uppercase tracking-[0.15em] text-neutral-500 font-body transition-colors duration-300 hover:border-[#ff453a]/50 hover:text-[#ff6b61] focus:outline-none focus:ring-1 focus:ring-[#ff453a]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    Rimuovi
+                  </button>
+                )}
+              </div>
+              {resetId === r.id && (
+                <div className="mt-4 flex w-full flex-wrap items-center gap-3 border-t border-white/5 pt-4">
+                  <input
+                    data-testid={`rider-reset-input-${r.id}`}
+                    type="text"
+                    placeholder="Nuova password (min. 6 caratteri)"
+                    value={resetPassword}
+                    onChange={(e) => { setResetPassword(e.target.value); setResetMessage(""); }}
+                    className={`${inputClass} max-w-xs`}
+                    aria-label="Nuova password fattorino"
+                  />
+                  <button
+                    data-testid={`rider-reset-save-${r.id}`}
+                    onClick={() => handleReset(r.id)}
+                    className="flex items-center gap-2 rounded-full bg-[#d4af37] px-5 py-2.5 text-xs font-body font-medium uppercase tracking-[0.15em] text-[#0a0a0a] transition-colors duration-300 hover:bg-[#e3c158] focus:outline-none focus:ring-1 focus:ring-[#d4af37]"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    Salva Password
+                  </button>
+                  {resetMessage && (
+                    <p
+                      data-testid={`rider-reset-message-${r.id}`}
+                      className={`text-sm font-body ${resetMessage === "Password aggiornata" ? "text-emerald-400" : "text-[#ff6b61]"}`}
+                    >
+                      {resetMessage}
+                    </p>
+                  )}
+                </div>
               )}
             </motion.article>
           ))}

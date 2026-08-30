@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Pizza as PizzaIcon, Mail, Lock, Eye, EyeOff, User, Phone, MapPin, Hash, LogOut, ShoppingCart, Plus, Minus, CreditCard, Banknote, ReceiptText, CheckCircle2, Clock } from "lucide-react";
+import { ArrowLeft, Pizza as PizzaIcon, Mail, Lock, Eye, EyeOff, User, Phone, MapPin, Hash, LogOut, ShoppingCart, Plus, Minus, CreditCard, Banknote, ReceiptText, CheckCircle2, Clock, Bell } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { OrderTimeline } from "@/components/OrderTimeline";
 import { CustomerReservations } from "@/components/CustomerReservations";
@@ -34,6 +34,12 @@ const PAYMENT_LABELS = {
   pagato: "Pagato online",
   pending: "Pagamento in attesa",
   alla_consegna: "Pagamento alla consegna",
+};
+
+const urlBase64ToUint8Array = (value) => {
+  const padding = "=".repeat((4 - (value.length % 4)) % 4);
+  const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 };
 
 function formatApiErrorDetail(detail, fallback) {
@@ -83,6 +89,58 @@ export const CustomerMenu = () => {
   const [orderError, setOrderError] = useState("");
   const [orders, setOrders] = useState([]);
   const [orderPlaced, setOrderPlaced] = useState(false);
+  const [pushState, setPushState] = useState("default");
+
+  const subscribePush = useCallback(async () => {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      setPushState("unsupported");
+      return;
+    }
+    try {
+      const { data } = await axios.get(`${API}/push/public-key`);
+      const reg = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("sw timeout")), 8000)),
+      ]);
+      const existing = await reg.pushManager.getSubscription();
+      const sub =
+        existing ||
+        (await Promise.race([
+          reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(data.publicKey),
+          }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("subscribe timeout")), 10000)),
+        ]));
+      if (!sub) {
+        setPushState("default");
+        return;
+      }
+      await axios.post(`${API}/push/subscribe`, sub.toJSON(), { withCredentials: true });
+      setPushState("on");
+    } catch (e) {
+      console.error(e);
+      setPushState(Notification.permission === "denied" ? "denied" : "default");
+    }
+  }, []);
+
+  const enablePush = async () => {
+    const permission = await Notification.requestPermission();
+    if (permission === "granted") {
+      await subscribePush();
+    } else {
+      setPushState("denied");
+    }
+  };
+
+  useEffect(() => {
+    if (!customer || !("Notification" in window)) return;
+    if (Notification.permission === "granted") {
+      subscribePush();
+    } else if (Notification.permission === "denied") {
+      setPushState("denied");
+    }
+  }, [customer, subscribePush]);
 
   const loadMenu = useCallback(async () => {
     setPizzasLoading(true);
@@ -281,14 +339,32 @@ export const CustomerMenu = () => {
           Torna alla Home
         </Link>
         {customer && (
-          <button
-            data-testid="customer-logout-button"
-            onClick={handleLogout}
-            className="inline-flex items-center gap-2 rounded-full border border-white/15 px-5 py-2.5 text-xs uppercase tracking-[0.2em] text-neutral-300 font-body transition-colors duration-300 hover:border-[#d4af37]/60 hover:text-[#d4af37] focus:outline-none focus:ring-1 focus:ring-[#d4af37]"
-          >
-            <LogOut className="h-3.5 w-3.5" strokeWidth={1.5} />
-            Esci
-          </button>
+          <>
+            {pushState === "default" && (
+              <button
+                data-testid="customer-enable-push-button"
+                onClick={enablePush}
+                className="inline-flex items-center gap-2 rounded-full border border-[#d4af37]/40 bg-[#d4af37]/10 px-5 py-2.5 text-xs uppercase tracking-[0.2em] text-[#d4af37] font-body transition-colors duration-300 hover:bg-[#d4af37] hover:text-[#0a0a0a] focus:outline-none focus:ring-1 focus:ring-[#d4af37]"
+              >
+                <Bell className="h-3.5 w-3.5" strokeWidth={1.5} />
+                Attiva Notifiche
+              </button>
+            )}
+            {pushState === "on" && (
+              <span data-testid="customer-push-active-chip" className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-5 py-2.5 text-xs uppercase tracking-[0.2em] text-emerald-400 font-body">
+                <Bell className="h-3.5 w-3.5" strokeWidth={1.5} />
+                Notifiche attive
+              </span>
+            )}
+            <button
+              data-testid="customer-logout-button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-2 rounded-full border border-white/15 px-5 py-2.5 text-xs uppercase tracking-[0.2em] text-neutral-300 font-body transition-colors duration-300 hover:border-[#d4af37]/60 hover:text-[#d4af37] focus:outline-none focus:ring-1 focus:ring-[#d4af37]"
+            >
+              <LogOut className="h-3.5 w-3.5" strokeWidth={1.5} />
+              Esci
+            </button>
+          </>
         )}
       </div>
 

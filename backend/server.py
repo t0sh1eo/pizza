@@ -305,6 +305,25 @@ async def delete_rider(rider_id: str, user: dict = Depends(get_current_user)):
     return {"message": "Fattorino rimosso"}
 
 
+class RiderResetIn(BaseModel):
+    password: str
+
+
+@api_router.post("/riders/{rider_id}/reset-password")
+async def reset_rider_password(rider_id: str, body: RiderResetIn, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    if len(body.password) < 6:
+        raise HTTPException(status_code=400, detail="La password deve avere almeno 6 caratteri")
+    result = await db.users.update_one(
+        {"_id": ObjectId(rider_id), "role": "rider"},
+        {"$set": {"password_hash": hash_password(body.password)}},
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Fattorino non trovato")
+    return {"message": "Password aggiornata"}
+
+
 DELIVERY_STATUSES = ("assegnata", "in_consegna", "consegnata")
 
 
@@ -812,6 +831,16 @@ async def update_order_status(order_id: str, body: OrderStatusIn, user: dict = D
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Ordine non trovato")
     doc = await db.orders.find_one({"_id": ObjectId(order_id)})
+    if body.status == "in_consegna" and doc.get("customer_id"):
+        await notify_rider(
+            doc["customer_id"],
+            {
+                "type": "order_in_consegna",
+                "title": "Il tuo ordine è in consegna",
+                "body": "La tua pizza sta arrivando!",
+                "url": "/ordina",
+            },
+        )
     return serialize_order(doc)
 
 
@@ -864,6 +893,16 @@ async def assign_rider(order_id: str, body: AssignRiderIn, user: dict = Depends(
             "url": "/consegne",
         },
     )
+    if order.get("customer_id"):
+        await notify_rider(
+            order["customer_id"],
+            {
+                "type": "order_in_consegna",
+                "title": "Il tuo ordine è in consegna",
+                "body": "La tua pizza sta arrivando!",
+                "url": "/ordina",
+            },
+        )
     doc = await db.orders.find_one({"_id": ObjectId(order_id)})
     return serialize_order(doc)
 
