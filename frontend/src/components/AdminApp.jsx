@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { LoginScreen } from "@/components/LoginScreen";
 import { WelcomePanel } from "@/components/WelcomePanel";
 import { MenuManager } from "@/components/MenuManager";
+import { DeliveryManager } from "@/components/DeliveryManager";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -84,6 +85,7 @@ export const AdminApp = () => {
             >
               <WelcomePanel user={user} onLogout={handleLogout} loggingOut={loggingOut} />
               <MenuManager />
+              <DeliveryManager />
             </motion.div>
           ) : (
             <LoginScreen key="login" onSubmit={handleLogin} error={error} loading={loading} />

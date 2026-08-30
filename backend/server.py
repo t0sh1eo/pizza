@@ -171,6 +171,123 @@ async def logout(response: Response):
     return {"message": "Logout effettuato"}
 
 
+# --- Area Consegne (fattorini) ---
+class RiderLoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+@api_router.post("/auth/rider-login")
+async def rider_login(body: RiderLoginRequest, response: Response):
+    email = body.email.strip().lower()
+    user = await db.users.find_one({"email": email, "role": "rider"})
+    if not user or not verify_password(body.password, user.get("password_hash", "")):
+        raise HTTPException(status_code=401, detail="Credenziali non valide")
+    user_id = str(user["_id"])
+    set_auth_cookies(response, create_access_token(user_id, email), create_refresh_token(user_id))
+    return serialize_user(user)
+
+
+@api_router.get("/riders")
+async def list_riders(user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    docs = await db.users.find({"role": "rider"}).to_list(100)
+    return [{"id": str(d["_id"]), "name": d.get("name", "Fattorino"), "email": d["email"]} for d in docs]
+
+
+DELIVERY_STATUSES = ("assegnata", "in_consegna", "consegnata")
+
+
+class DeliveryIn(BaseModel):
+    customer_name: str
+    address: str
+    phone: str = ""
+    note: str = ""
+    rider_id: str
+
+
+class DeliveryStatusIn(BaseModel):
+    status: str
+
+
+def serialize_delivery(doc: dict) -> dict:
+    created = doc.get("created_at")
+    return {
+        "id": str(doc["_id"]),
+        "customer_name": doc["customer_name"],
+        "address": doc["address"],
+        "phone": doc.get("phone", ""),
+        "note": doc.get("note", ""),
+        "status": doc.get("status", "assegnata"),
+        "rider_id": doc.get("rider_id"),
+        "rider_name": doc.get("rider_name", ""),
+        "created_at": created.isoformat() if created else None,
+    }
+
+
+@api_router.post("/deliveries", status_code=201)
+async def create_delivery(body: DeliveryIn, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    rider = await db.users.find_one({"_id": ObjectId(body.rider_id), "role": "rider"})
+    if not rider:
+        raise HTTPException(status_code=404, detail="Fattorino non trovato")
+    doc = {
+        "customer_name": body.customer_name.strip(),
+        "address": body.address.strip(),
+        "phone": body.phone.strip(),
+        "note": body.note.strip(),
+        "status": "assegnata",
+        "rider_id": body.rider_id,
+        "rider_name": rider.get("name", "Fattorino"),
+        "created_at": datetime.now(timezone.utc),
+    }
+    result = await db.deliveries.insert_one(doc)
+    doc["_id"] = result.inserted_id
+    return serialize_delivery(doc)
+
+
+@api_router.get("/deliveries")
+async def list_deliveries(user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    docs = await db.deliveries.find().sort("created_at", -1).to_list(500)
+    return [serialize_delivery(d) for d in docs]
+
+
+@api_router.get("/deliveries/mine")
+async def my_deliveries(user: dict = Depends(get_current_user)):
+    if user["role"] != "rider":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    docs = await db.deliveries.find({"rider_id": user["id"]}).sort("created_at", -1).to_list(200)
+    return [serialize_delivery(d) for d in docs]
+
+
+@api_router.patch("/deliveries/{delivery_id}/status")
+async def update_delivery_status(delivery_id: str, body: DeliveryStatusIn, user: dict = Depends(get_current_user)):
+    if body.status not in DELIVERY_STATUSES:
+        raise HTTPException(status_code=400, detail="Stato non valido")
+    doc = await db.deliveries.find_one({"_id": ObjectId(delivery_id)})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Consegna non trovata")
+    if user["role"] != "admin" and doc.get("rider_id") != user["id"]:
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    await db.deliveries.update_one({"_id": ObjectId(delivery_id)}, {"$set": {"status": body.status}})
+    doc["status"] = body.status
+    return serialize_delivery(doc)
+
+
+@api_router.delete("/deliveries/{delivery_id}")
+async def delete_delivery(delivery_id: str, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    result = await db.deliveries.delete_one({"_id": ObjectId(delivery_id)})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Consegna non trovata")
+    return {"message": "Consegna eliminata"}
+
+
 # --- Object storage (foto pizze) ---
 STORAGE_BASE = (os.environ.get("INTEGRATION_PROXY_URL") or "").strip() or "https://integrations.emergentagent.com"
 STORAGE_URL = STORAGE_BASE.rstrip("/") + "/objstore/api/v1/storage"
@@ -382,11 +499,33 @@ async def seed_admin():
             logger.info("Admin credentials updated: %s", email)
 
 
+async def seed_rider():
+    email = os.environ["RIDER_EMAIL"].strip().lower()
+    password = os.environ["RIDER_PASSWORD"]
+    existing = await db.users.find_one({"email": email})
+    if existing is None:
+        await db.users.insert_one(
+            {
+                "email": email,
+                "password_hash": hash_password(password),
+                "name": "Marco",
+                "role": "rider",
+                "created_at": datetime.now(timezone.utc),
+            }
+        )
+        logger.info("Rider account seeded: %s", email)
+    elif not verify_password(password, existing.get("password_hash", "")):
+        await db.users.update_one(
+            {"email": email}, {"$set": {"password_hash": hash_password(password)}}
+        )
+
+
 @app.on_event("startup")
 async def startup():
     await db.users.create_index("email", unique=True)
     await db.login_attempts.create_index("identifier")
     await seed_admin()
+    await seed_rider()
 
 
 @app.on_event("shutdown")
