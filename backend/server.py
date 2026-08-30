@@ -582,6 +582,21 @@ async def create_order_checkout(body: CheckoutIn, user: dict = Depends(get_curre
         r"([01]\d|2[0-3]):[0-5]\d", body.delivery_time
     ):
         raise HTTPException(status_code=400, detail="Orario di consegna non valido")
+    hours = await get_hours()
+    now_local = datetime.now(ZoneInfo("Europe/Rome"))
+    if body.delivery_time and body.delivery_time != "asap":
+        target = now_local.replace(
+            hour=int(body.delivery_time[:2]), minute=int(body.delivery_time[3:]), second=0, microsecond=0
+        )
+        if target <= now_local:
+            raise HTTPException(status_code=400, detail="Orario di consegna già passato")
+        if not _within_hours(hours, target):
+            raise HTTPException(status_code=400, detail="Orario fuori dagli orari di apertura della pizzeria")
+    elif not _within_hours(hours, now_local + timedelta(minutes=45)):
+        raise HTTPException(
+            status_code=400,
+            detail=f"La pizzeria è chiusa: gli ordini riaprono alle {_next_opening(hours)}",
+        )
     if not body.items:
         raise HTTPException(status_code=400, detail="Carrello vuoto")
 
@@ -824,6 +839,14 @@ async def create_reservation(body: ReservationIn, user: dict = Depends(get_curre
         raise HTTPException(status_code=400, detail="Orario non valido")
     if body.guests < 1 or body.guests > 30:
         raise HTTPException(status_code=400, detail="Numero di ospiti non valido")
+    hours = await get_hours()
+    target = datetime.strptime(f"{body.date} {body.time}", "%Y-%m-%d %H:%M").replace(
+        tzinfo=ZoneInfo("Europe/Rome")
+    )
+    if target <= datetime.now(ZoneInfo("Europe/Rome")):
+        raise HTTPException(status_code=400, detail="Data o orario già passati")
+    if not _within_hours(hours, target):
+        raise HTTPException(status_code=400, detail="Orario fuori dagli orari di apertura della pizzeria")
     is_customer = user["role"] == "customer"
     name = user.get("name", "").strip() if is_customer else body.customer_name.strip()
     if not name:
@@ -1001,6 +1024,88 @@ async def export_report_today(format: str = "csv", user: dict = Depends(get_curr
         )
 
     raise HTTPException(status_code=400, detail="Formato non valido (usa csv o pdf)")
+
+
+# --- Orari di Apertura ---
+from zoneinfo import ZoneInfo
+
+DEFAULT_HOURS = {
+    "lunch_enabled": True,
+    "lunch_open": "12:00",
+    "lunch_close": "14:30",
+    "dinner_enabled": True,
+    "dinner_open": "18:30",
+    "dinner_close": "23:30",
+}
+
+
+async def get_hours() -> dict:
+    doc = await db.settings.find_one({"key": "opening_hours"})
+    if not doc:
+        return dict(DEFAULT_HOURS)
+    return {k: doc.get(k, DEFAULT_HOURS[k]) for k in DEFAULT_HOURS}
+
+
+def _valid_time(s: str) -> bool:
+    return bool(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", s or ""))
+
+
+def _within_hours(hours: dict, dt_local) -> bool:
+    t = dt_local.strftime("%H:%M")
+    if hours["lunch_enabled"] and hours["lunch_open"] <= t <= hours["lunch_close"]:
+        return True
+    if hours["dinner_enabled"] and hours["dinner_open"] <= t <= hours["dinner_close"]:
+        return True
+    return False
+
+
+def _next_opening(hours: dict) -> str:
+    now_t = datetime.now(ZoneInfo("Europe/Rome")).strftime("%H:%M")
+    candidates = []
+    if hours["lunch_enabled"]:
+        candidates.append(hours["lunch_open"])
+    if hours["dinner_enabled"]:
+        candidates.append(hours["dinner_open"])
+    candidates.sort()
+    for c in candidates:
+        if c > now_t:
+            return c
+    return candidates[0] if candidates else ""
+
+
+class HoursIn(BaseModel):
+    lunch_enabled: bool
+    lunch_open: str
+    lunch_close: str
+    dinner_enabled: bool
+    dinner_open: str
+    dinner_close: str
+
+
+@api_router.get("/settings/hours")
+async def get_opening_hours():
+    hours = await get_hours()
+    now_local = datetime.now(ZoneInfo("Europe/Rome"))
+    return {**hours, "is_open_now": _within_hours(hours, now_local)}
+
+
+@api_router.put("/settings/hours")
+async def set_opening_hours(body: HoursIn, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    for f in (body.lunch_open, body.lunch_close, body.dinner_open, body.dinner_close):
+        if not _valid_time(f):
+            raise HTTPException(status_code=400, detail="Formato orario non valido")
+    if body.lunch_enabled and body.lunch_open >= body.lunch_close:
+        raise HTTPException(status_code=400, detail="Il pranzo deve aprire prima di chiudere")
+    if body.dinner_enabled and body.dinner_open >= body.dinner_close:
+        raise HTTPException(status_code=400, detail="La cena deve aprire prima di chiudere")
+    await db.settings.update_one(
+        {"key": "opening_hours"},
+        {"$set": {"key": "opening_hours", **body.dict()}},
+        upsert=True,
+    )
+    return body.dict()
 
 
 app.include_router(api_router)

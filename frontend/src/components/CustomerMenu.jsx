@@ -64,6 +64,7 @@ export const CustomerMenu = () => {
   const [loading, setLoading] = useState(false);
   const [pizzas, setPizzas] = useState([]);
   const [pizzasLoading, setPizzasLoading] = useState(false);
+  const [hours, setHours] = useState(null);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -117,6 +118,10 @@ export const CustomerMenu = () => {
         }
       })
       .catch(() => setCustomer(null));
+    axios
+      .get(`${API}/settings/hours`)
+      .then((r) => setHours(r.data))
+      .catch(() => {});
   }, [loadMenu, loadOrders]);
 
   const handleSubmit = async (e) => {
@@ -192,14 +197,30 @@ export const CustomerMenu = () => {
     const start = new Date(Date.now() + 45 * 60000);
     start.setMinutes(Math.ceil(start.getMinutes() / 30) * 30, 0, 0);
     const cursor = new Date(start);
-    while (cursor.getHours() < 23 && slots.length < 20) {
-      slots.push(
-        `${String(cursor.getHours()).padStart(2, "0")}:${String(cursor.getMinutes()).padStart(2, "0")}`
+    const inWindow = (d) => {
+      if (!hours) return true;
+      const t = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      return (
+        (hours.lunch_enabled && hours.lunch_open <= t && t <= hours.lunch_close) ||
+        (hours.dinner_enabled && hours.dinner_open <= t && t <= hours.dinner_close)
       );
+    };
+    while (cursor.getHours() < 23 && slots.length < 20) {
+      if (inWindow(cursor)) {
+        slots.push(
+          `${String(cursor.getHours()).padStart(2, "0")}:${String(cursor.getMinutes()).padStart(2, "0")}`
+        );
+      }
       cursor.setMinutes(cursor.getMinutes() + 30);
     }
     return slots;
-  }, []);
+  }, [hours]);
+
+  useEffect(() => {
+    if (hours && !hours.is_open_now && deliveryTime === "asap" && timeSlots.length > 0) {
+      setDeliveryTime(timeSlots[0]);
+    }
+  }, [hours, timeSlots, deliveryTime]);
 
   useEffect(() => {
     if (!customer) return;
@@ -686,7 +707,9 @@ export const CustomerMenu = () => {
                     aria-label="Orario di consegna"
                     className="w-full appearance-none rounded-lg border border-white/10 bg-white/[0.03] py-3.5 pl-11 pr-4 text-sm text-white font-body transition-colors duration-300 focus:border-[#d4af37]/70 focus:outline-none focus:ring-1 focus:ring-[#d4af37]/50"
                   >
-                    <option value="asap" className="bg-[#111111]">Prima possibile (~45 min)</option>
+                    {(!hours || hours.is_open_now) && (
+                      <option value="asap" className="bg-[#111111]">Prima possibile (~45 min)</option>
+                    )}
                     {timeSlots.map((s) => (
                       <option key={s} value={s} className="bg-[#111111]">
                         Ore {s}
@@ -694,6 +717,11 @@ export const CustomerMenu = () => {
                     ))}
                   </select>
                 </div>
+                {hours && !hours.is_open_now && (
+                  <p data-testid="closed-hint" className="mt-2 text-xs text-amber-300/80 font-body">
+                    Pizzeria attualmente chiusa — l'ordine partirà dalla prossima apertura
+                  </p>
+                )}
               </div>
 
               <div>

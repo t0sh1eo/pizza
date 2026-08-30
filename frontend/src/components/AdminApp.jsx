@@ -9,6 +9,7 @@ import { DeliveryManager } from "@/components/DeliveryManager";
 import { ReservationManager } from "@/components/ReservationManager";
 import { AccessLog } from "@/components/AccessLog";
 import { DailyReport } from "@/components/DailyReport";
+import { OpeningHoursManager } from "@/components/OpeningHoursManager";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -93,6 +94,7 @@ export const AdminApp = () => {
               <MenuManager />
               <DeliveryManager />
               <ReservationManager />
+              <OpeningHoursManager />
               <AccessLog />
             </motion.div>
           ) : (
