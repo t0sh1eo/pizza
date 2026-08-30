@@ -38,11 +38,12 @@ Pagina di Login riservata all'Amministratore per un'applicazione di gestione piz
 - 2026-08-30: Conferma Prenotazioni — campo status (in_attesa/confermata/rifiutata): le prenotazioni dei clienti nascono "in_attesa", quelle admin "confermata". PATCH /api/reservations/{id}/status (admin). UI admin: badge + pulsanti Conferma/Rifiuta con un tocco; il cliente vede il badge di stato sulla propria prenotazione.
 - 2026-08-30: Orari di Apertura — settings configurabili (pranzo e cena con toggle e orari, timezone Europe/Rome). GET /api/settings/hours (pubblico, con is_open_now), PUT admin con validazione. Enforcement server: ordini "prima possibile" rifiutati a pizzeria chiusa, slot/orari prenotazione fuori turno rifiutati (400). UI: sezione "Orari di Apertura" nel gestionale con badge Aperta/Chiusa ora; checkout cliente filtra le fasce orarie sui turni, nasconde "Prima possibile" a chiusura e mostra avviso.
 - 2026-08-30: Gestione Fattorini — POST /api/riders (admin: nome, email, password ≥6, 409 duplicati) e DELETE /api/riders/{id} (bloccato se consegne attive). UI: sezione "Gestione Fattorini" nel gestionale con form di creazione (toggle password) e rimozione con conferma; il nuovo fattorino accede subito all'Area Consegne.
+- 2026-08-30: PWA — manifest.json (nome "Pizzeria Siciliana", standalone, theme #0a0a0a, icone 192/512 + maskable), service worker (app shell cache, network-first per navigazioni, cache-first asset statici, API mai in cache), icone personalizzate generate (pizza oro su nero), meta Apple (apple-touch-icon 180, web-app-capable, title) e titolo pagina aggiornati. Installabile da Android ("Aggiungi a schermata Home") e iOS (Condividi → Aggiungi a Home).
 
 ## Backlog
 - P0: —
 - P1: Notifiche email cliente (conferma ordine / in consegna / prenotazione confermata) con Resend
-- P2: Cambio password/PIN self-service, refresh token rotation UI, riordino pizze drag&drop, giorni di chiusura settimanale (es. chiuso il lunedì), filtri registro accessi
+- P2: Cambio password/PIN self-service, refresh token rotation UI, riordino pizze drag&drop, giorni di chiusura settimanale, filtri registro accessi, allineare brand in-app "Forno & Brace" → "Pizzeria Siciliana" se desiderato
 
 ## Prossimi task
 1. Dashboard ordini in tempo reale
