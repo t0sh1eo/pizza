@@ -52,6 +52,19 @@ export const MenuManager = () => {
     }
   };
 
+  const toggleAvailability = async (pizza) => {
+    try {
+      const { data } = await axios.patch(
+        `${API}/pizzas/${pizza.id}/availability`,
+        { available: !pizza.available },
+        { withCredentials: true }
+      );
+      setPizzas((prev) => prev.map((p) => (p.id === pizza.id ? data : p)));
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   return (
     <section data-testid="menu-manager" className="w-full pb-10">
       <motion.div
@@ -126,6 +139,16 @@ export const MenuManager = () => {
                 <span className="absolute right-4 top-4 rounded-full border border-[#d4af37]/40 bg-black/60 px-3 py-1 text-sm font-body text-[#d4af37] backdrop-blur-md">
                   {formatPrice(pizza.price)}
                 </span>
+                {!pizza.available && (
+                  <div
+                    data-testid={`sold-out-overlay-${pizza.id}`}
+                    className="absolute inset-0 flex items-center justify-center bg-black/70 backdrop-blur-[2px]"
+                  >
+                    <span className="rounded-full border border-[#ff453a]/60 bg-[#ff453a]/10 px-4 py-1.5 text-xs uppercase tracking-[0.25em] text-[#ff6b61] font-body">
+                      Esaurita
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-col gap-3 p-6">
@@ -146,7 +169,22 @@ export const MenuManager = () => {
                   </div>
                 )}
 
-                <div className="mt-2 flex items-center gap-3 border-t border-white/5 pt-4">
+                <div className="mt-2 flex flex-wrap items-center gap-3 border-t border-white/5 pt-4">
+                  <button
+                    data-testid={`availability-toggle-${pizza.id}`}
+                    onClick={() => toggleAvailability(pizza)}
+                    role="switch"
+                    aria-checked={pizza.available}
+                    aria-label={`Disponibilità di ${pizza.name}`}
+                    className="flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 transition-colors duration-300 hover:border-[#d4af37]/60 focus:outline-none focus:ring-1 focus:ring-[#d4af37]"
+                  >
+                    <span className={`relative h-4 w-7 rounded-full transition-colors duration-300 ${pizza.available ? "bg-[#d4af37]" : "bg-neutral-700"}`}>
+                      <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-transform duration-300 ${pizza.available ? "translate-x-3.5" : "translate-x-0.5"}`} />
+                    </span>
+                    <span className={`text-xs uppercase tracking-[0.15em] font-body transition-colors duration-300 ${pizza.available ? "text-neutral-300" : "text-[#ff6b61]"}`}>
+                      {pizza.available ? "Disponibile" : "Esaurita"}
+                    </span>
+                  </button>
                   <button
                     data-testid={`edit-pizza-button-${pizza.id}`}
                     onClick={() => openEdit(pizza)}

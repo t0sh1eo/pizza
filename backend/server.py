@@ -220,6 +220,7 @@ class PizzaIn(BaseModel):
     price: float
     ingredients: list[str] = []
     image_path: Optional[str] = None
+    available: bool = True
 
 
 def serialize_pizza(doc: dict) -> dict:
@@ -231,6 +232,7 @@ def serialize_pizza(doc: dict) -> dict:
         "price": doc["price"],
         "ingredients": doc.get("ingredients", []),
         "image_path": doc.get("image_path"),
+        "available": doc.get("available", True),
         "created_at": created.isoformat() if created else None,
     }
 
@@ -249,6 +251,7 @@ async def create_pizza(body: PizzaIn, user: dict = Depends(get_current_user)):
         "price": round(body.price, 2),
         "ingredients": [i.strip() for i in body.ingredients if i.strip()],
         "image_path": body.image_path,
+        "available": body.available,
         "created_at": datetime.now(timezone.utc),
     }
     result = await db.pizzas.insert_one(doc)
@@ -264,8 +267,24 @@ async def update_pizza(pizza_id: str, body: PizzaIn, user: dict = Depends(get_cu
         "price": round(body.price, 2),
         "ingredients": [i.strip() for i in body.ingredients if i.strip()],
         "image_path": body.image_path,
+        "available": body.available,
     }
     result = await db.pizzas.update_one({"_id": ObjectId(pizza_id)}, {"$set": update})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Pizza non trovata")
+    doc = await db.pizzas.find_one({"_id": ObjectId(pizza_id)})
+    return serialize_pizza(doc)
+
+
+class AvailabilityIn(BaseModel):
+    available: bool
+
+
+@api_router.patch("/pizzas/{pizza_id}/availability")
+async def set_availability(pizza_id: str, body: AvailabilityIn, user: dict = Depends(get_current_user)):
+    result = await db.pizzas.update_one(
+        {"_id": ObjectId(pizza_id)}, {"$set": {"available": body.available}}
+    )
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Pizza non trovata")
     doc = await db.pizzas.find_one({"_id": ObjectId(pizza_id)})
