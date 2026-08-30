@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Pizza as PizzaIcon, Mail, Lock, Eye, EyeOff, User, Phone, MapPin, Hash, LogOut, ShoppingCart, Plus, Minus, CreditCard, Banknote, ReceiptText, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Pizza as PizzaIcon, Mail, Lock, Eye, EyeOff, User, Phone, MapPin, Hash, LogOut, ShoppingCart, Plus, Minus, CreditCard, Banknote, ReceiptText, CheckCircle2, Clock } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { OrderTimeline } from "@/components/OrderTimeline";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const ease = [0.16, 1, 0.3, 1];
@@ -74,6 +75,7 @@ export const CustomerMenu = () => {
   const [cartOpen, setCartOpen] = useState(false);
   const [step, setStep] = useState("cart");
   const [paymentMethod, setPaymentMethod] = useState("carta");
+  const [deliveryTime, setDeliveryTime] = useState("asap");
   const [orderNote, setOrderNote] = useState("");
   const [ordering, setOrdering] = useState(false);
   const [orderError, setOrderError] = useState("");
@@ -184,6 +186,26 @@ export const CustomerMenu = () => {
     [cart]
   );
 
+  const timeSlots = useMemo(() => {
+    const slots = [];
+    const start = new Date(Date.now() + 45 * 60000);
+    start.setMinutes(Math.ceil(start.getMinutes() / 30) * 30, 0, 0);
+    const cursor = new Date(start);
+    while (cursor.getHours() < 23 && slots.length < 20) {
+      slots.push(
+        `${String(cursor.getHours()).padStart(2, "0")}:${String(cursor.getMinutes()).padStart(2, "0")}`
+      );
+      cursor.setMinutes(cursor.getMinutes() + 30);
+    }
+    return slots;
+  }, []);
+
+  useEffect(() => {
+    if (!customer) return;
+    const t = setInterval(loadOrders, 10000);
+    return () => clearInterval(t);
+  }, [customer, loadOrders]);
+
   const handleCheckout = async () => {
     setOrderError("");
     setOrdering(true);
@@ -191,7 +213,7 @@ export const CustomerMenu = () => {
       const items = Object.values(cart).map((c) => ({ pizza_id: c.pizza.id, quantity: c.qty }));
       const { data } = await axios.post(
         `${API}/orders/checkout`,
-        { items, payment_method: paymentMethod, origin_url: window.location.origin, note: orderNote },
+        { items, payment_method: paymentMethod, origin_url: window.location.origin, note: orderNote, delivery_time: deliveryTime },
         { withCredentials: true }
       );
       if (data.checkout_url) {
@@ -492,13 +514,22 @@ export const CustomerMenu = () => {
                           </p>
                         </div>
                       </div>
-                      <span
-                        data-testid={`order-status-badge-${o.id}`}
-                        className={`rounded-full border px-3 py-1 text-xs uppercase tracking-[0.15em] font-body ${ORDER_STATUS_STYLES[o.status] || ORDER_STATUS_STYLES.ricevuto}`}
-                      >
-                        {ORDER_STATUS_LABELS[o.status] || o.status}
-                      </span>
+                      <div className="flex items-center gap-3">
+                        {o.delivery_time && o.delivery_time !== "asap" && (
+                          <span className="flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1 text-xs text-neutral-400 font-body">
+                            <Clock className="h-3.5 w-3.5 text-[#d4af37]" strokeWidth={1.5} />
+                            ore {o.delivery_time}
+                          </span>
+                        )}
+                        <span
+                          data-testid={`order-status-badge-${o.id}`}
+                          className={`rounded-full border px-3 py-1 text-xs uppercase tracking-[0.15em] font-body ${ORDER_STATUS_STYLES[o.status] || ORDER_STATUS_STYLES.ricevuto}`}
+                        >
+                          {ORDER_STATUS_LABELS[o.status] || o.status}
+                        </span>
+                      </div>
                     </div>
+                    <OrderTimeline status={o.status} testid={`order-timeline-${o.id}`} />
                   </motion.article>
                 ))}
               </div>
@@ -639,6 +670,28 @@ export const CustomerMenu = () => {
                   <span className="block text-xs text-neutral-500 font-body">Paghi in contanti al fattorino</span>
                 </span>
               </button>
+
+              <div>
+                <label htmlFor="delivery-time-select" className={labelClass}>Orario di Consegna</label>
+                <div className="relative">
+                  <Clock className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" strokeWidth={1.5} />
+                  <select
+                    id="delivery-time-select"
+                    data-testid="delivery-time-select"
+                    value={deliveryTime}
+                    onChange={(e) => setDeliveryTime(e.target.value)}
+                    aria-label="Orario di consegna"
+                    className="w-full appearance-none rounded-lg border border-white/10 bg-white/[0.03] py-3.5 pl-11 pr-4 text-sm text-white font-body transition-colors duration-300 focus:border-[#d4af37]/70 focus:outline-none focus:ring-1 focus:ring-[#d4af37]/50"
+                  >
+                    <option value="asap" className="bg-[#111111]">Prima possibile (~45 min)</option>
+                    {timeSlots.map((s) => (
+                      <option key={s} value={s} className="bg-[#111111]">
+                        Ore {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
 
               <div>
                 <label htmlFor="order-note-input" className={labelClass}>Nota per la pizzeria (facoltativa)</label>

@@ -532,6 +532,7 @@ class CheckoutIn(BaseModel):
     payment_method: str
     origin_url: str
     note: str = ""
+    delivery_time: str = "asap"
 
 
 class OrderStatusIn(BaseModel):
@@ -552,6 +553,7 @@ def serialize_order(doc: dict) -> dict:
         "payment_status": doc.get("payment_status", ""),
         "status": doc.get("status", "ricevuto"),
         "note": doc.get("note", ""),
+        "delivery_time": doc.get("delivery_time", "asap"),
         "created_at": created.isoformat() if created else None,
     }
 
@@ -562,6 +564,10 @@ async def create_order_checkout(body: CheckoutIn, user: dict = Depends(get_curre
         raise HTTPException(status_code=403, detail="Accesso negato")
     if body.payment_method not in ("carta", "contrassegno"):
         raise HTTPException(status_code=400, detail="Metodo di pagamento non valido")
+    if body.delivery_time and body.delivery_time != "asap" and not re.fullmatch(
+        r"([01]\d|2[0-3]):[0-5]\d", body.delivery_time
+    ):
+        raise HTTPException(status_code=400, detail="Orario di consegna non valido")
     if not body.items:
         raise HTTPException(status_code=400, detail="Carrello vuoto")
 
@@ -594,6 +600,7 @@ async def create_order_checkout(body: CheckoutIn, user: dict = Depends(get_curre
         "payment_status": "pending" if body.payment_method == "carta" else "alla_consegna",
         "status": "ricevuto",
         "note": body.note.strip(),
+        "delivery_time": body.delivery_time or "asap",
         "created_at": datetime.now(timezone.utc),
     }
 

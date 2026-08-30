@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { LoginScreen } from "@/components/LoginScreen";
 import { WelcomePanel } from "@/components/WelcomePanel";
 import { MenuManager } from "@/components/MenuManager";
+import { OrderManager } from "@/components/OrderManager";
 import { DeliveryManager } from "@/components/DeliveryManager";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -84,6 +85,7 @@ export const AdminApp = () => {
               className="flex w-full flex-col items-center gap-16"
             >
               <WelcomePanel user={user} onLogout={handleLogout} loggingOut={loggingOut} />
+              <OrderManager />
               <MenuManager />
               <DeliveryManager />
             </motion.div>
