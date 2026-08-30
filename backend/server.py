@@ -809,6 +809,7 @@ def serialize_reservation(doc: dict) -> dict:
         "guests": doc["guests"],
         "note": doc.get("note", ""),
         "customer_id": doc.get("customer_id"),
+        "status": doc.get("status", "confermata"),
         "created_at": created.isoformat() if created else None,
     }
 
@@ -835,6 +836,7 @@ async def create_reservation(body: ReservationIn, user: dict = Depends(get_curre
         "guests": body.guests,
         "note": body.note.strip(),
         "customer_id": user["id"] if is_customer else None,
+        "status": "in_attesa" if is_customer else "confermata",
         "created_at": datetime.now(timezone.utc),
     }
     result = await db.reservations.insert_one(doc)
@@ -903,6 +905,102 @@ async def report_today(user: dict = Depends(get_current_user)):
         "delivered_count": delivered,
         "pizzas_sold": pizzas,
     }
+
+
+class ReservationStatusIn(BaseModel):
+    status: str
+
+
+@api_router.patch("/reservations/{reservation_id}/status")
+async def set_reservation_status(reservation_id: str, body: ReservationStatusIn, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    if body.status not in ("in_attesa", "confermata", "rifiutata"):
+        raise HTTPException(status_code=400, detail="Stato non valido")
+    result = await db.reservations.update_one(
+        {"_id": ObjectId(reservation_id)}, {"$set": {"status": body.status}}
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Prenotazione non trovata")
+    doc = await db.reservations.find_one({"_id": ObjectId(reservation_id)})
+    return serialize_reservation(doc)
+
+
+@api_router.get("/reports/today/export")
+async def export_report_today(format: str = "csv", user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    now = datetime.now(timezone.utc)
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    docs = await db.orders.find({"created_at": {"$gte": start}}).sort("created_at", 1).to_list(1000)
+    valid = [o for o in docs if o.get("payment_status") in ("pagato", "alla_consegna")]
+    revenue = round(sum(o.get("total", 0.0) for o in valid), 2)
+    pizzas = sum(it.get("quantity", 0) for o in docs for it in o.get("items", []))
+    delivered = sum(1 for o in docs if o.get("status") == "consegnato")
+    date_str = start.date().isoformat()
+
+    def order_row(o):
+        created = o.get("created_at")
+        ora = created.strftime("%H:%M") if created else ""
+        items = ", ".join(f"{it['quantity']}x {it['name']}" for it in o.get("items", []))
+        return ora, o.get("customer_name", ""), items, o.get("total", 0.0), o.get("payment_status", ""), o.get("status", "")
+
+    if format == "csv":
+        import csv
+        import io
+
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Report Serata - Forno & Brace", date_str])
+        w.writerow(["Incasso (EUR)", f"{revenue:.2f}"])
+        w.writerow(["Ordini", len(docs)])
+        w.writerow(["Consegnati", delivered])
+        w.writerow(["Pizze vendute", pizzas])
+        w.writerow([])
+        w.writerow(["Ora", "Cliente", "Pizze", "Totale (EUR)", "Pagamento", "Stato"])
+        for o in docs:
+            ora, nome, items, totale, pagamento, stato = order_row(o)
+            w.writerow([ora, nome, items, f"{totale:.2f}", pagamento, stato])
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="report-serata-{date_str}.csv"'},
+        )
+
+    if format == "pdf":
+        from fpdf import FPDF
+
+        pdf = FPDF()
+        pdf.add_page()
+        pdf.set_font("helvetica", "B", 18)
+        pdf.cell(0, 12, "Report Serata - Forno & Brace", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("helvetica", "", 11)
+        pdf.cell(0, 8, f"Data: {date_str}", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(4)
+        pdf.set_font("helvetica", "B", 13)
+        pdf.cell(0, 9, f"Incasso: EUR {revenue:.2f}", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("helvetica", "", 11)
+        pdf.cell(
+            0, 7,
+            f"Ordini di oggi: {len(docs)}   Consegnati: {delivered}   Pizze vendute: {pizzas}",
+            new_x="LMARGIN", new_y="NEXT",
+        )
+        pdf.ln(6)
+        pdf.set_font("helvetica", "B", 12)
+        pdf.cell(0, 8, "Ordini", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("helvetica", "", 10)
+        if not docs:
+            pdf.cell(0, 6, "Nessun ordine oggi.", new_x="LMARGIN", new_y="NEXT")
+        for o in docs:
+            ora, nome, items, totale, pagamento, stato = order_row(o)
+            pdf.multi_cell(0, 6, f"{ora}  {nome} - {items} - EUR {totale:.2f} - {pagamento} - {stato}")
+        return Response(
+            content=bytes(pdf.output()),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="report-serata-{date_str}.pdf"'},
+        )
+
+    raise HTTPException(status_code=400, detail="Formato non valido (usa csv o pdf)")
 
 
 app.include_router(api_router)

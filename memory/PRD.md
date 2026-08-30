@@ -34,11 +34,13 @@ Pagina di Login riservata all'Amministratore per un'applicazione di gestione piz
 - 2026-08-30: Registro Accessi — ogni login riuscito (admin/rider/cliente) registrato in access_logs con email, ruolo, IP, timestamp. GET /api/access-logs (admin, ultimi 50), sezione "Registro Accessi" nel gestionale con polling 30s.
 - 2026-08-30: Prenotazioni dal Cliente — POST /api/reservations aperto ai clienti (nome/telefono presi dal profilo, customer_id collegato), GET /api/reservations/mine, cancellazione dal proprietario o admin. UI: sezione "Prenota il tuo Tavolo" nell'area cliente (data, ora, ospiti, nota) con lista delle proprie prenotazioni e annullamento con conferma; l'admin le vede nel calendario del giorno.
 - 2026-08-30: Report Serata — GET /api/reports/today (admin): incasso del giorno (ordini pagati + alla consegna), ordini di oggi, consegnati, pizze vendute. UI: 4 card statistiche in cima al gestionale con polling 30s.
+- 2026-08-30: Export Report Serata — GET /api/reports/today/export?format=csv|pdf (admin, fpdf2), pulsanti CSV/PDF nel Report Serata con download diretto del file report-serata-YYYY-MM-DD.
+- 2026-08-30: Conferma Prenotazioni — campo status (in_attesa/confermata/rifiutata): le prenotazioni dei clienti nascono "in_attesa", quelle admin "confermata". PATCH /api/reservations/{id}/status (admin). UI admin: badge + pulsanti Conferma/Rifiuta con un tocco; il cliente vede il badge di stato sulla propria prenotazione.
 
 ## Backlog
 - P0: —
-- P1: Notifiche email cliente (conferma ordine / in consegna) con Resend, gestione multi-fattorino (aggiunta/rimozione account dal gestionale)
-- P2: Cambio password/PIN self-service, refresh token rotation UI, riordino pizze drag&drop, export report serata (CSV/PDF)
+- P1: Notifiche email cliente (conferma ordine / in consegna / prenotazione confermata) con Resend, gestione multi-fattorino (aggiunta/rimozione account dal gestionale)
+- P2: Cambio password/PIN self-service, refresh token rotation UI, riordino pizze drag&drop
 
 ## Prossimi task
 1. Dashboard ordini in tempo reale

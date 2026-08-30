@@ -87,6 +87,12 @@ export const CustomerReservations = () => {
     }
   };
 
+  const RES_STATUS = {
+    in_attesa: { label: "In Attesa di Conferma", cls: "border-amber-400/50 bg-amber-400/10 text-amber-300" },
+    confermata: { label: "Confermata", cls: "border-emerald-500/40 bg-emerald-500/10 text-emerald-400" },
+    rifiutata: { label: "Rifiutata", cls: "border-[#ff453a]/50 bg-[#ff453a]/10 text-[#ff6b61]" },
+  };
+
   return (
     <section data-testid="customer-reservations" className="mt-16 w-full pb-24">
       <motion.div
@@ -184,8 +190,14 @@ export const CustomerReservations = () => {
                   <Users className="h-4 w-4 text-[#d4af37]" strokeWidth={1.5} />
                 </span>
                 <div>
-                  <p className="font-heading text-xl tracking-tight text-white">
+                  <p className="flex flex-wrap items-center gap-2 font-heading text-xl tracking-tight text-white">
                     {formatDate(r.date)} · <span className="text-[#d4af37]">{r.time}</span>
+                    <span
+                      data-testid={`cust-res-status-${r.id}`}
+                      className={`rounded-full border px-2.5 py-0.5 text-[10px] uppercase tracking-[0.12em] font-body ${(RES_STATUS[r.status] || RES_STATUS.confermata).cls}`}
+                    >
+                      {(RES_STATUS[r.status] || RES_STATUS.confermata).label}
+                    </span>
                   </p>
                   <p className="text-xs text-neutral-400 font-body">
                     {r.guests} {r.guests === 1 ? "ospite" : "ospiti"}

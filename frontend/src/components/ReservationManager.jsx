@@ -3,7 +3,7 @@ import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 import { format } from "date-fns";
 import { it } from "date-fns/locale";
-import { CalendarDays, Users, Phone, Trash2 } from "lucide-react";
+import { CalendarDays, Users, Phone, Trash2, Check, X } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -11,6 +11,12 @@ const ease = [0.16, 1, 0.3, 1];
 
 const inputClass =
   "w-full rounded-lg border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white placeholder:text-neutral-600 font-body transition-colors duration-300 focus:border-[#d4af37]/70 focus:outline-none focus:ring-1 focus:ring-[#d4af37]/50";
+
+const RES_STATUS = {
+  in_attesa: { label: "In Attesa", cls: "border-amber-400/50 bg-amber-400/10 text-amber-300" },
+  confermata: { label: "Confermata", cls: "border-emerald-500/40 bg-emerald-500/10 text-emerald-400" },
+  rifiutata: { label: "Rifiutata", cls: "border-[#ff453a]/50 bg-[#ff453a]/10 text-[#ff6b61]" },
+};
 
 export const ReservationManager = () => {
   const [date, setDate] = useState(new Date());
@@ -78,6 +84,15 @@ export const ReservationManager = () => {
     try {
       await axios.delete(`${API}/reservations/${id}`, { withCredentials: true });
       setConfirmId(null);
+      load();
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const setStatus = async (id, status) => {
+    try {
+      await axios.patch(`${API}/reservations/${id}/status`, { status }, { withCredentials: true });
       load();
     } catch (e) {
       console.error(e);
@@ -247,26 +262,54 @@ export const ReservationManager = () => {
                   </p>
                 </div>
               </div>
-              {confirmId === r.id ? (
-                <button
-                  data-testid={`reservation-confirm-delete-${r.id}`}
-                  onClick={() => handleDelete(r.id)}
-                  className="flex items-center gap-2 rounded-full border border-[#ff453a]/50 bg-[#ff453a]/10 px-4 py-2 text-xs uppercase tracking-[0.15em] text-[#ff6b61] font-body transition-colors duration-300 hover:bg-[#ff453a]/20 focus:outline-none focus:ring-1 focus:ring-[#ff453a]"
+              <div className="flex flex-wrap items-center gap-3">
+                <span
+                  data-testid={`res-status-badge-${r.id}`}
+                  className={`rounded-full border px-3 py-1 text-xs uppercase tracking-[0.15em] font-body ${(RES_STATUS[r.status] || RES_STATUS.confermata).cls}`}
                 >
-                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                  Conferma
-                </button>
-              ) : (
-                <button
-                  data-testid={`reservation-delete-button-${r.id}`}
-                  onClick={() => setConfirmId(r.id)}
-                  aria-label={`Elimina prenotazione di ${r.customer_name}`}
-                  className="flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-xs uppercase tracking-[0.15em] text-neutral-500 font-body transition-colors duration-300 hover:border-[#ff453a]/50 hover:text-[#ff6b61] focus:outline-none focus:ring-1 focus:ring-[#ff453a]"
-                >
-                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                  Elimina
-                </button>
-              )}
+                  {(RES_STATUS[r.status] || RES_STATUS.confermata).label}
+                </span>
+                {r.status === "in_attesa" && (
+                  <>
+                    <button
+                      data-testid={`res-confirm-button-${r.id}`}
+                      onClick={() => setStatus(r.id, "confermata")}
+                      className="flex items-center gap-1.5 rounded-full bg-emerald-500/90 px-4 py-2 text-xs font-body font-medium uppercase tracking-[0.15em] text-[#0a0a0a] transition-colors duration-300 hover:bg-emerald-400 focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                    >
+                      <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                      Conferma
+                    </button>
+                    <button
+                      data-testid={`res-reject-button-${r.id}`}
+                      onClick={() => setStatus(r.id, "rifiutata")}
+                      className="flex items-center gap-1.5 rounded-full border border-[#ff453a]/50 px-4 py-2 text-xs uppercase tracking-[0.15em] text-[#ff6b61] font-body transition-colors duration-300 hover:bg-[#ff453a]/10 focus:outline-none focus:ring-1 focus:ring-[#ff453a]"
+                    >
+                      <X className="h-3.5 w-3.5" strokeWidth={2} />
+                      Rifiuta
+                    </button>
+                  </>
+                )}
+                {confirmId === r.id ? (
+                  <button
+                    data-testid={`reservation-confirm-delete-${r.id}`}
+                    onClick={() => handleDelete(r.id)}
+                    className="flex items-center gap-2 rounded-full border border-[#ff453a]/50 bg-[#ff453a]/10 px-4 py-2 text-xs uppercase tracking-[0.15em] text-[#ff6b61] font-body transition-colors duration-300 hover:bg-[#ff453a]/20 focus:outline-none focus:ring-1 focus:ring-[#ff453a]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    Conferma
+                  </button>
+                ) : (
+                  <button
+                    data-testid={`reservation-delete-button-${r.id}`}
+                    onClick={() => setConfirmId(r.id)}
+                    aria-label={`Elimina prenotazione di ${r.customer_name}`}
+                    className="flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-xs uppercase tracking-[0.15em] text-neutral-500 font-body transition-colors duration-300 hover:border-[#ff453a]/50 hover:text-[#ff6b61] focus:outline-none focus:ring-1 focus:ring-[#ff453a]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    Elimina
+                  </button>
+                )}
+              </div>
             </motion.article>
           ))}
         </AnimatePresence>
