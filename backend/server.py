@@ -120,6 +120,12 @@ async def get_current_user(request: Request) -> dict:
     return serialize_user(user)
 
 
+async def log_access(email: str, role: str, ip: str):
+    await db.access_logs.insert_one(
+        {"email": email, "role": role, "ip": ip, "timestamp": datetime.now(timezone.utc)}
+    )
+
+
 @api_router.post("/auth/login")
 async def login(body: LoginRequest, request: Request, response: Response):
     email = body.email.strip().lower()
@@ -158,6 +164,7 @@ async def login(body: LoginRequest, request: Request, response: Response):
         raise HTTPException(status_code=401, detail=INVALID_CREDENTIALS_MSG)
 
     await db.login_attempts.delete_one({"identifier": identifier})
+    await log_access(email, "admin", request.client.host)
     user_id = str(user["_id"])
     set_auth_cookies(response, create_access_token(user_id, email), create_refresh_token(user_id))
     return serialize_user(user)
@@ -217,11 +224,12 @@ async def customer_register(body: CustomerRegisterRequest, response: Response):
 
 
 @api_router.post("/auth/customer-login")
-async def customer_login(body: CustomerLoginRequest, response: Response):
+async def customer_login(body: CustomerLoginRequest, request: Request, response: Response):
     email = body.email.strip().lower()
     user = await db.users.find_one({"email": email, "role": "customer"})
     if not user or not verify_password(body.password, user.get("password_hash", "")):
         raise HTTPException(status_code=401, detail="Credenziali non valide")
+    await log_access(email, "customer", request.client.host)
     user_id = str(user["_id"])
     set_auth_cookies(response, create_access_token(user_id, email), create_refresh_token(user_id))
     return serialize_user(user)
@@ -234,11 +242,12 @@ class RiderLoginRequest(BaseModel):
 
 
 @api_router.post("/auth/rider-login")
-async def rider_login(body: RiderLoginRequest, response: Response):
+async def rider_login(body: RiderLoginRequest, request: Request, response: Response):
     email = body.email.strip().lower()
     user = await db.users.find_one({"email": email, "role": "rider"})
     if not user or not verify_password(body.password, user.get("password_hash", "")):
         raise HTTPException(status_code=401, detail="Credenziali non valide")
+    await log_access(email, "rider", request.client.host)
     user_id = str(user["_id"])
     set_auth_cookies(response, create_access_token(user_id, email), create_refresh_token(user_id))
     return serialize_user(user)
@@ -331,6 +340,10 @@ async def update_delivery_status(delivery_id: str, body: DeliveryStatusIn, user:
         raise HTTPException(status_code=403, detail="Accesso negato")
     await db.deliveries.update_one({"_id": ObjectId(delivery_id)}, {"$set": {"status": body.status}})
     doc["status"] = body.status
+    if body.status == "consegnata" and doc.get("order_id"):
+        await db.orders.update_one(
+            {"_id": ObjectId(doc["order_id"])}, {"$set": {"status": "consegnato"}}
+        )
     return serialize_delivery(doc)
 
 
@@ -554,6 +567,7 @@ def serialize_order(doc: dict) -> dict:
         "status": doc.get("status", "ricevuto"),
         "note": doc.get("note", ""),
         "delivery_time": doc.get("delivery_time", "asap"),
+        "rider_name": doc.get("rider_name", ""),
         "created_at": created.isoformat() if created else None,
     }
 
@@ -729,6 +743,134 @@ async def update_order_status(order_id: str, body: OrderStatusIn, user: dict = D
         raise HTTPException(status_code=404, detail="Ordine non trovato")
     doc = await db.orders.find_one({"_id": ObjectId(order_id)})
     return serialize_order(doc)
+
+
+# --- Assegnazione ordine → fattorino, Prenotazioni, Registro Accessi ---
+class AssignRiderIn(BaseModel):
+    rider_id: str
+
+
+@api_router.post("/orders/{order_id}/assign-rider")
+async def assign_rider(order_id: str, body: AssignRiderIn, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    order = await db.orders.find_one({"_id": ObjectId(order_id)})
+    if not order:
+        raise HTTPException(status_code=404, detail="Ordine non trovato")
+    if order.get("status") not in ("ricevuto", "in_preparazione"):
+        raise HTTPException(status_code=400, detail="L'ordine è già in consegna o consegnato")
+    rider = await db.users.find_one({"_id": ObjectId(body.rider_id), "role": "rider"})
+    if not rider:
+        raise HTTPException(status_code=404, detail="Fattorino non trovato")
+    items_summary = ", ".join(f"{it['quantity']}× {it['name']}" for it in order.get("items", []))
+    note_parts = [f"Ordine: {items_summary}"]
+    if order.get("note"):
+        note_parts.append(order["note"])
+    if order.get("delivery_time") not in (None, "", "asap"):
+        note_parts.append(f"Consegna ore {order['delivery_time']}")
+    await db.deliveries.insert_one(
+        {
+            "customer_name": order.get("customer_name", ""),
+            "address": f"{order.get('address', '')} {order.get('street_number', '')}".strip(),
+            "phone": order.get("phone", ""),
+            "note": " · ".join(note_parts),
+            "status": "assegnata",
+            "rider_id": body.rider_id,
+            "rider_name": rider.get("name", "Fattorino"),
+            "order_id": order_id,
+            "created_at": datetime.now(timezone.utc),
+        }
+    )
+    await db.orders.update_one(
+        {"_id": ObjectId(order_id)},
+        {"$set": {"status": "in_consegna", "rider_id": body.rider_id, "rider_name": rider.get("name", "Fattorino")}},
+    )
+    doc = await db.orders.find_one({"_id": ObjectId(order_id)})
+    return serialize_order(doc)
+
+
+class ReservationIn(BaseModel):
+    customer_name: str
+    phone: str = ""
+    date: str
+    time: str
+    guests: int
+    note: str = ""
+
+
+def serialize_reservation(doc: dict) -> dict:
+    created = doc.get("created_at")
+    return {
+        "id": str(doc["_id"]),
+        "customer_name": doc["customer_name"],
+        "phone": doc.get("phone", ""),
+        "date": doc["date"],
+        "time": doc["time"],
+        "guests": doc["guests"],
+        "note": doc.get("note", ""),
+        "created_at": created.isoformat() if created else None,
+    }
+
+
+@api_router.post("/reservations", status_code=201)
+async def create_reservation(body: ReservationIn, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    if not body.customer_name.strip():
+        raise HTTPException(status_code=400, detail="Nome cliente obbligatorio")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", body.date):
+        raise HTTPException(status_code=400, detail="Data non valida")
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", body.time):
+        raise HTTPException(status_code=400, detail="Orario non valido")
+    if body.guests < 1 or body.guests > 30:
+        raise HTTPException(status_code=400, detail="Numero di ospiti non valido")
+    doc = {
+        "customer_name": body.customer_name.strip(),
+        "phone": body.phone.strip(),
+        "date": body.date,
+        "time": body.time,
+        "guests": body.guests,
+        "note": body.note.strip(),
+        "created_at": datetime.now(timezone.utc),
+    }
+    result = await db.reservations.insert_one(doc)
+    doc["_id"] = result.inserted_id
+    return serialize_reservation(doc)
+
+
+@api_router.get("/reservations")
+async def list_reservations(date: str = "", user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    query = {"date": date} if date else {}
+    docs = await db.reservations.find(query).sort([("date", 1), ("time", 1)]).to_list(500)
+    return [serialize_reservation(d) for d in docs]
+
+
+@api_router.delete("/reservations/{reservation_id}")
+async def delete_reservation(reservation_id: str, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    result = await db.reservations.delete_one({"_id": ObjectId(reservation_id)})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Prenotazione non trovata")
+    return {"message": "Prenotazione eliminata"}
+
+
+@api_router.get("/access-logs")
+async def get_access_logs(user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    docs = await db.access_logs.find().sort("timestamp", -1).to_list(50)
+    return [
+        {
+            "email": d.get("email", ""),
+            "role": d.get("role", ""),
+            "ip": d.get("ip", ""),
+            "timestamp": d["timestamp"].isoformat(),
+        }
+        for d in docs
+    ]
 
 
 app.include_router(api_router)

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
-import { ReceiptText, ChevronRight, Clock } from "lucide-react";
+import { ReceiptText, ChevronRight, Clock, Bike } from "lucide-react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const ease = [0.16, 1, 0.3, 1];
@@ -18,12 +18,6 @@ const STATUS_STYLES = {
   in_consegna: "border-orange-400/50 bg-orange-400/10 text-orange-300",
   consegnato: "border-emerald-500/40 bg-emerald-500/10 text-emerald-400",
 };
-const NEXT_STATUS = { ricevuto: "in_preparazione", in_preparazione: "in_consegna", in_consegna: "consegnato" };
-const NEXT_LABEL = {
-  ricevuto: "Inizia Preparazione",
-  in_preparazione: "Invia in Consegna",
-  in_consegna: "Segna Consegnato",
-};
 const PAYMENT_LABELS = {
   pagato: "Pagato online",
   pending: "Pagamento in attesa",
@@ -35,12 +29,18 @@ const formatPrice = (value) =>
 
 export const OrderManager = () => {
   const [orders, setOrders] = useState([]);
+  const [riders, setRiders] = useState([]);
+  const [assignChoice, setAssignChoice] = useState({});
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     try {
-      const { data } = await axios.get(`${API}/orders`, { withCredentials: true });
-      setOrders(data);
+      const [ordRes, ridRes] = await Promise.all([
+        axios.get(`${API}/orders`, { withCredentials: true }),
+        axios.get(`${API}/riders`, { withCredentials: true }),
+      ]);
+      setOrders(ordRes.data);
+      setRiders(ridRes.data);
     } catch (e) {
       console.error(e);
     } finally {
@@ -54,13 +54,26 @@ export const OrderManager = () => {
     return () => clearInterval(t);
   }, [load]);
 
-  const advance = async (order) => {
-    const next = NEXT_STATUS[order.status];
-    if (!next) return;
+  const advance = async (order, status) => {
     try {
       const { data } = await axios.patch(
         `${API}/orders/${order.id}/status`,
-        { status: next },
+        { status },
+        { withCredentials: true }
+      );
+      setOrders((prev) => prev.map((o) => (o.id === order.id ? data : o)));
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const assignRider = async (order) => {
+    const riderId = assignChoice[order.id] || riders[0]?.id;
+    if (!riderId) return;
+    try {
+      const { data } = await axios.post(
+        `${API}/orders/${order.id}/assign-rider`,
+        { rider_id: riderId },
         { withCredentials: true }
       );
       setOrders((prev) => prev.map((o) => (o.id === order.id ? data : o)));
@@ -125,25 +138,77 @@ export const OrderManager = () => {
                         : "Prima possibile"}
                       {" · "}
                       {o.address} {o.street_number}
+                      {o.rider_name && (
+                        <>
+                          {" · "}
+                          <Bike className="h-3.5 w-3.5 text-[#d4af37]" strokeWidth={1.5} />
+                          {o.rider_name}
+                        </>
+                      )}
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <span
                     data-testid={`admin-order-status-${o.id}`}
                     className={`rounded-full border px-3 py-1 text-xs uppercase tracking-[0.15em] font-body ${STATUS_STYLES[o.status]}`}
                   >
                     {STATUS_LABELS[o.status]}
                   </span>
-                  {NEXT_STATUS[o.status] && (
+
+                  {o.status === "ricevuto" && (
                     <motion.button
                       data-testid={`order-advance-button-${o.id}`}
-                      onClick={() => advance(o)}
+                      onClick={() => advance(o, "in_preparazione")}
                       whileHover={{ scale: 1.03 }}
                       whileTap={{ scale: 0.97 }}
                       className="flex items-center gap-1.5 rounded-full bg-[#d4af37] px-4 py-2 text-xs font-body font-medium uppercase tracking-[0.15em] text-[#0a0a0a] transition-colors duration-300 hover:bg-[#e3c158] focus:outline-none focus:ring-2 focus:ring-[#d4af37]/60"
                     >
-                      {NEXT_LABEL[o.status]}
+                      Inizia Preparazione
+                      <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </motion.button>
+                  )}
+
+                  {o.status === "in_preparazione" && (
+                    <span className="flex flex-wrap items-center gap-2">
+                      <select
+                        data-testid={`assign-rider-select-${o.id}`}
+                        value={assignChoice[o.id] || riders[0]?.id || ""}
+                        onChange={(e) =>
+                          setAssignChoice((prev) => ({ ...prev, [o.id]: e.target.value }))
+                        }
+                        aria-label="Scegli fattorino"
+                        className="appearance-none rounded-full border border-white/15 bg-white/[0.03] px-4 py-2 text-xs text-neutral-300 font-body transition-colors duration-300 focus:border-[#d4af37]/70 focus:outline-none"
+                      >
+                        {riders.map((r) => (
+                          <option key={r.id} value={r.id} className="bg-[#111111]">
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                      <motion.button
+                        data-testid={`assign-rider-button-${o.id}`}
+                        onClick={() => assignRider(o)}
+                        disabled={riders.length === 0}
+                        whileHover={{ scale: 1.03 }}
+                        whileTap={{ scale: 0.97 }}
+                        className="flex items-center gap-1.5 rounded-full bg-[#d4af37] px-4 py-2 text-xs font-body font-medium uppercase tracking-[0.15em] text-[#0a0a0a] transition-colors duration-300 hover:bg-[#e3c158] focus:outline-none focus:ring-2 focus:ring-[#d4af37]/60 disabled:opacity-50"
+                      >
+                        <Bike className="h-3.5 w-3.5" strokeWidth={1.5} />
+                        Assegna e Invia
+                      </motion.button>
+                    </span>
+                  )}
+
+                  {o.status === "in_consegna" && (
+                    <motion.button
+                      data-testid={`order-advance-button-${o.id}`}
+                      onClick={() => advance(o, "consegnato")}
+                      whileHover={{ scale: 1.03 }}
+                      whileTap={{ scale: 0.97 }}
+                      className="flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-xs font-body font-medium uppercase tracking-[0.15em] text-emerald-400 transition-colors duration-300 hover:bg-emerald-500/20 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    >
+                      Segna Consegnato
                       <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </motion.button>
                   )}

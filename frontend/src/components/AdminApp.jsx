@@ -6,6 +6,8 @@ import { WelcomePanel } from "@/components/WelcomePanel";
 import { MenuManager } from "@/components/MenuManager";
 import { OrderManager } from "@/components/OrderManager";
 import { DeliveryManager } from "@/components/DeliveryManager";
+import { ReservationManager } from "@/components/ReservationManager";
+import { AccessLog } from "@/components/AccessLog";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -88,6 +90,8 @@ export const AdminApp = () => {
               <OrderManager />
               <MenuManager />
               <DeliveryManager />
+              <ReservationManager />
+              <AccessLog />
             </motion.div>
           ) : (
             <LoginScreen key="login" onSubmit={handleLogin} error={error} loading={loading} />

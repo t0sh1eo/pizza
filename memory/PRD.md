@@ -29,11 +29,14 @@ Pagina di Login riservata all'Amministratore per un'applicazione di gestione piz
 - 2026-08-30: Registrazione Clienti permanente — su /ordina schermata con tab Registrati/Accedi. Registrazione con nome, email, password (min 6, toggle occhio), telefono, indirizzo e numero civico (POST /api/auth/customer-register, 409 su email duplicata). Login clienti dedicato (POST /api/auth/customer-login). Sessione persistente via cookie; dopo l'accesso il menù dinamico mostra SOLO le pizze disponibili e il saluto personalizzato con indirizzo di consegna salvato. Profilo cliente (telefono/indirizzo/civico) esposto in /api/auth/me.
 - 2026-08-30: Pagamenti Stripe (sandbox claimable Emergent, Flow A) — carrello cliente con quantità, checkout con scelta metodo (Carta Online via Stripe Checkout / Alla Consegna), totale calcolato server-side dai prezzi DB, valuta EUR, Stripe Tax calc_only (txcd_40060003, sede Napoli). Ordini in collection `orders` (stato: ricevuto → in_preparazione → in_consegna → consegnato; pagamento: pending/pagato/alla_consegna). Webhook /api/stripe/webhook idempotente + polling fallback /api/payments/status/{session_id}. Pagine /payment/success (polling fino a conferma) e /payment/cancel. Sezione "I tuoi ordini" per il cliente con badge stato e pagamento. Endpoint admin: GET /api/orders, PATCH /api/orders/{id}/status. Sandbox onboarding_url condiviso in chat; KYC richiesto prima del deploy live.
 - 2026-08-30: Tracciamento visivo + orario consegna — timeline animata a 4 step (Ricevuto → In Preparazione → In Consegna → Consegnato) con step corrente pulsante e linee di avanzamento dorate nella sezione "I tuoi ordini" del cliente (polling ogni 10s). Scelta orario al checkout: "Prima possibile (~45 min)" o fasce di 30 min fino alle 23:00, validata lato server (HH:MM). Gestionale admin: sezione "Ordini in Arrivo" con elenco ordini (cliente, pizze, totale, pagamento, orario, indirizzo) e avanzamento stato con un tocco (polling 15s).
+- 2026-08-30: Assegnazione ordine→fattorino — POST /api/orders/{id}/assign-rider crea la consegna collegata (order_id) e porta l'ordine in_consegna; quando il fattorino segna la consegna "consegnata" l'ordine passa automaticamente a "consegnato". UI: select fattorino + "Assegna e Invia" nel gestionale.
+- 2026-08-30: Prenotazioni Tavoli — CRUD admin (nome, telefono, data, ora, ospiti 1-30, nota) con calendario in italiano (react-day-picker + date-fns locale) in tema scuro, lista per giorno selezionato, eliminazione con conferma. Endpoint: POST/GET/DELETE /api/reservations.
+- 2026-08-30: Registro Accessi — ogni login riuscito (admin/rider/cliente) registrato in access_logs con email, ruolo, IP, timestamp. GET /api/access-logs (admin, ultimi 50), sezione "Registro Accessi" nel gestionale con polling 30s.
 
 ## Backlog
-- P0: Assegnazione ordine → fattorino dal gestionale (collegare orders e deliveries)
-- P1: Gestione prenotazioni tavoli
-- P2: Cambio password/PIN self-service, log accessi, gestione multi-fattorino, refresh token rotation UI, riordino pizze drag&drop, notifiche email cliente (Resend)
+- P0: —
+- P1: Notifiche email cliente (conferma ordine / in consegna) con Resend, gestione multi-fattorino (aggiunta/rimozione account dal gestionale)
+- P2: Cambio password/PIN self-service, refresh token rotation UI, riordino pizze drag&drop, prenotazioni tavoli lato cliente
 
 ## Prossimi task
 1. Dashboard ordini in tempo reale
