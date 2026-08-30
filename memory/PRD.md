@@ -1,0 +1,34 @@
+# PRD — Gestionale Pizzeria: Accesso Amministratore
+
+## Problem statement originale
+Pagina di Login riservata all'Amministratore per un'applicazione di gestione pizzeria: titolo "Accesso Riservato Amministratore", campo Email con validazione, Password oscurata con toggle occhio, "Codice PIN Struttura" a 6 cifre, pulsante "Accedi al Gestionale", errore visibile "Credenziali o Codice PIN non validi", design scuro/elegante centralizzato adatto alla ristorazione.
+
+## User personas
+- Amministratore della pizzeria: unico utente, accede al gestionale con email + password + PIN struttura.
+
+## Architettura
+- Backend: FastAPI + MongoDB (motor), JWT in cookie httpOnly (access 15 min + refresh 7 gg), bcrypt per password e PIN, seed admin all'avvio, lockout anti brute-force (5 tentativi → 15 min), CORS con credentials su FRONTEND_URL.
+- Frontend: React + Tailwind + Framer Motion. Schermata login glassmorphism scura (Cormorant Garamond + Outfit, accento oro #D4AF37, grain overlay, sfondo ristorante sfocato), PIN con input OTP a 6 slot, pannello benvenuto post-login.
+- Endpoint: POST /api/auth/login, GET /api/auth/me, POST /api/auth/logout.
+
+## Requisiti core (statici)
+1. Titolo in alto "Accesso Riservato Amministratore" — FATTO
+2. Email con validazione formato — FATTO (client + EmailStr server)
+3. Password oscurata con icona occhio mostra/nascondi — FATTO
+4. Codice PIN Struttura 6 caratteri — FATTO (input OTP dedicato, validato server)
+5. Pulsante "Accedi al Gestionale" — FATTO
+6. Errore visibile "Credenziali o Codice PIN non validi" — FATTO
+7. Design scuro/elegante centralizzato — FATTO
+
+## Implementato (cronologia)
+- 2026-08-30: Login reale JWT + PIN con backend, seed admin (admin@pizzeria.it), schermata login award-style con reveal animato del titolo, pannello benvenuto con logout, lockout brute-force.
+
+## Backlog
+- P0: —
+- P1: Gestione menu pizze (CRUD), Gestione ordini, Gestione prenotazioni tavoli
+- P2: Cambio password/PIN self-service, log accessi, ruoli staff multipli, refresh token rotation UI
+
+## Prossimi task
+1. Dashboard ordini in tempo reale
+2. CRUD menu con prezzi e foto
+3. Registro accessi amministratore
