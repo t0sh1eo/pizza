@@ -91,6 +91,9 @@ def serialize_user(user: dict) -> dict:
         "email": user["email"],
         "name": user.get("name", "Amministratore"),
         "role": user.get("role", "admin"),
+        "phone": user.get("phone"),
+        "address": user.get("address"),
+        "street_number": user.get("street_number"),
     }
 
 
@@ -169,6 +172,58 @@ async def logout(response: Response):
     response.delete_cookie("access_token", path="/")
     response.delete_cookie("refresh_token", path="/")
     return {"message": "Logout effettuato"}
+
+
+# --- Area Cliente ---
+class CustomerRegisterRequest(BaseModel):
+    name: str
+    email: EmailStr
+    password: str
+    phone: str
+    address: str
+    street_number: str
+
+
+class CustomerLoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+@api_router.post("/auth/customer-register", status_code=201)
+async def customer_register(body: CustomerRegisterRequest, response: Response):
+    email = body.email.strip().lower()
+    if not body.name.strip() or not body.phone.strip() or not body.address.strip() or not body.street_number.strip():
+        raise HTTPException(status_code=400, detail="Compila tutti i campi obbligatori")
+    if len(body.password) < 6:
+        raise HTTPException(status_code=400, detail="La password deve avere almeno 6 caratteri")
+    if await db.users.find_one({"email": email}):
+        raise HTTPException(status_code=409, detail="Email già registrata")
+    doc = {
+        "email": email,
+        "password_hash": hash_password(body.password),
+        "name": body.name.strip(),
+        "phone": body.phone.strip(),
+        "address": body.address.strip(),
+        "street_number": body.street_number.strip(),
+        "role": "customer",
+        "created_at": datetime.now(timezone.utc),
+    }
+    result = await db.users.insert_one(doc)
+    user_id = str(result.inserted_id)
+    set_auth_cookies(response, create_access_token(user_id, email), create_refresh_token(user_id))
+    doc["_id"] = result.inserted_id
+    return serialize_user(doc)
+
+
+@api_router.post("/auth/customer-login")
+async def customer_login(body: CustomerLoginRequest, response: Response):
+    email = body.email.strip().lower()
+    user = await db.users.find_one({"email": email, "role": "customer"})
+    if not user or not verify_password(body.password, user.get("password_hash", "")):
+        raise HTTPException(status_code=401, detail="Credenziali non valide")
+    user_id = str(user["_id"])
+    set_auth_cookies(response, create_access_token(user_id, email), create_refresh_token(user_id))
+    return serialize_user(user)
 
 
 # --- Area Consegne (fattorini) ---

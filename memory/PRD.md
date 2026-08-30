@@ -26,11 +26,12 @@ Pagina di Login riservata all'Amministratore per un'applicazione di gestione piz
 - 2026-08-30: Disponibilità Pizza — campo `available` sul modello, endpoint PATCH /api/pizzas/{id}/availability (admin-only), toggle one-touch su ogni scheda con overlay "Esaurita" sulla foto e stato persistente.
 - 2026-08-30: Portale multi-ruolo — pagina di benvenuto responsive su `/` con 3 accessi: "Ordina la tua Pizza" (cliente → /ordina, vetrina menù pubblica con foto/prezzi/esaurite), "Gestionale Pizzeria" (admin → /gestionale, login Email+Password+PIN + dashboard), "Area Consegne" (fattorino → /consegne, pagina "in arrivo" in attesa del login fattorini). Routing con react-router, sfondo ambiente condiviso, link "Torna alla Home" su ogni area.
 - 2026-08-30: Login Fattorini attivo — ruolo `rider` con login email+password dedicato (POST /api/auth/rider-login), account di test seed (rider@pizzeria.it, nome Marco). Dashboard fattorino con lista consegne assegnate e avanzamento stato (assegnata → in_consegna → consegnata). Lato admin: sezione "Assegna una Consegna" (cliente, indirizzo, telefono, nota, scelta fattorino) con lista consegne, badge stato ed eliminazione. Endpoint: /api/deliveries CRUD + /api/deliveries/mine + PATCH status con controllo ruolo/proprietà.
+- 2026-08-30: Registrazione Clienti permanente — su /ordina schermata con tab Registrati/Accedi. Registrazione con nome, email, password (min 6, toggle occhio), telefono, indirizzo e numero civico (POST /api/auth/customer-register, 409 su email duplicata). Login clienti dedicato (POST /api/auth/customer-login). Sessione persistente via cookie; dopo l'accesso il menù dinamico mostra SOLO le pizze disponibili e il saluto personalizzato con indirizzo di consegna salvato. Profilo cliente (telefono/indirizzo/civico) esposto in /api/auth/me.
 
 ## Backlog
-- P0: —
-- P1: Gestione ordini (collegare consegne agli ordini), Gestione prenotazioni tavoli
-- P2: Cambio password/PIN self-service, log accessi, gestione multi-fattorino (aggiunta/rimozione account), refresh token rotation UI, riordino pizze drag&drop, ordine online cliente
+- P0: Carrello + checkout cliente (scelta orario e metodo di pagamento), tracciamento ordine in tempo reale (Ricevuto → In Preparazione → In Consegna → Consegnato)
+- P1: Gestione ordini lato admin (collegare consegne agli ordini), Gestione prenotazioni tavoli
+- P2: Cambio password/PIN self-service, log accessi, gestione multi-fattorino (aggiunta/rimozione account), refresh token rotation UI, riordino pizze drag&drop
 
 ## Prossimi task
 1. Dashboard ordini in tempo reale
