@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, Pizza as PizzaIcon, Mail, Lock, Eye, EyeOff, User, Phone, MapPin, Hash, LogOut, ShoppingCart, Plus, Minus, CreditCard, Banknote, ReceiptText, CheckCircle2, Clock } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { OrderTimeline } from "@/components/OrderTimeline";
+import { CustomerReservations } from "@/components/CustomerReservations";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const ease = [0.16, 1, 0.3, 1];
@@ -535,6 +536,8 @@ export const CustomerMenu = () => {
               </div>
             </section>
           )}
+
+          <CustomerReservations />
         </>
       )}
 

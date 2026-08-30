@@ -32,11 +32,13 @@ Pagina di Login riservata all'Amministratore per un'applicazione di gestione piz
 - 2026-08-30: Assegnazione ordine→fattorino — POST /api/orders/{id}/assign-rider crea la consegna collegata (order_id) e porta l'ordine in_consegna; quando il fattorino segna la consegna "consegnata" l'ordine passa automaticamente a "consegnato". UI: select fattorino + "Assegna e Invia" nel gestionale.
 - 2026-08-30: Prenotazioni Tavoli — CRUD admin (nome, telefono, data, ora, ospiti 1-30, nota) con calendario in italiano (react-day-picker + date-fns locale) in tema scuro, lista per giorno selezionato, eliminazione con conferma. Endpoint: POST/GET/DELETE /api/reservations.
 - 2026-08-30: Registro Accessi — ogni login riuscito (admin/rider/cliente) registrato in access_logs con email, ruolo, IP, timestamp. GET /api/access-logs (admin, ultimi 50), sezione "Registro Accessi" nel gestionale con polling 30s.
+- 2026-08-30: Prenotazioni dal Cliente — POST /api/reservations aperto ai clienti (nome/telefono presi dal profilo, customer_id collegato), GET /api/reservations/mine, cancellazione dal proprietario o admin. UI: sezione "Prenota il tuo Tavolo" nell'area cliente (data, ora, ospiti, nota) con lista delle proprie prenotazioni e annullamento con conferma; l'admin le vede nel calendario del giorno.
+- 2026-08-30: Report Serata — GET /api/reports/today (admin): incasso del giorno (ordini pagati + alla consegna), ordini di oggi, consegnati, pizze vendute. UI: 4 card statistiche in cima al gestionale con polling 30s.
 
 ## Backlog
 - P0: —
 - P1: Notifiche email cliente (conferma ordine / in consegna) con Resend, gestione multi-fattorino (aggiunta/rimozione account dal gestionale)
-- P2: Cambio password/PIN self-service, refresh token rotation UI, riordino pizze drag&drop, prenotazioni tavoli lato cliente
+- P2: Cambio password/PIN self-service, refresh token rotation UI, riordino pizze drag&drop, export report serata (CSV/PDF)
 
 ## Prossimi task
 1. Dashboard ordini in tempo reale

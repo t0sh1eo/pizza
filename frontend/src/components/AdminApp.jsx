@@ -8,6 +8,7 @@ import { OrderManager } from "@/components/OrderManager";
 import { DeliveryManager } from "@/components/DeliveryManager";
 import { ReservationManager } from "@/components/ReservationManager";
 import { AccessLog } from "@/components/AccessLog";
+import { DailyReport } from "@/components/DailyReport";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -87,6 +88,7 @@ export const AdminApp = () => {
               className="flex w-full flex-col items-center gap-16"
             >
               <WelcomePanel user={user} onLogout={handleLogout} loggingOut={loggingOut} />
+              <DailyReport />
               <OrderManager />
               <MenuManager />
               <DeliveryManager />

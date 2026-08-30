@@ -808,29 +808,33 @@ def serialize_reservation(doc: dict) -> dict:
         "time": doc["time"],
         "guests": doc["guests"],
         "note": doc.get("note", ""),
+        "customer_id": doc.get("customer_id"),
         "created_at": created.isoformat() if created else None,
     }
 
 
 @api_router.post("/reservations", status_code=201)
 async def create_reservation(body: ReservationIn, user: dict = Depends(get_current_user)):
-    if user["role"] != "admin":
+    if user["role"] not in ("admin", "customer"):
         raise HTTPException(status_code=403, detail="Accesso negato")
-    if not body.customer_name.strip():
-        raise HTTPException(status_code=400, detail="Nome cliente obbligatorio")
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", body.date):
         raise HTTPException(status_code=400, detail="Data non valida")
     if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", body.time):
         raise HTTPException(status_code=400, detail="Orario non valido")
     if body.guests < 1 or body.guests > 30:
         raise HTTPException(status_code=400, detail="Numero di ospiti non valido")
+    is_customer = user["role"] == "customer"
+    name = user.get("name", "").strip() if is_customer else body.customer_name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Nome cliente obbligatorio")
     doc = {
-        "customer_name": body.customer_name.strip(),
-        "phone": body.phone.strip(),
+        "customer_name": name,
+        "phone": body.phone.strip() or (user.get("phone") or "" if is_customer else ""),
         "date": body.date,
         "time": body.time,
         "guests": body.guests,
         "note": body.note.strip(),
+        "customer_id": user["id"] if is_customer else None,
         "created_at": datetime.now(timezone.utc),
     }
     result = await db.reservations.insert_one(doc)
@@ -847,13 +851,22 @@ async def list_reservations(date: str = "", user: dict = Depends(get_current_use
     return [serialize_reservation(d) for d in docs]
 
 
+@api_router.get("/reservations/mine")
+async def my_reservations(user: dict = Depends(get_current_user)):
+    if user["role"] != "customer":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    docs = await db.reservations.find({"customer_id": user["id"]}).sort([("date", 1), ("time", 1)]).to_list(100)
+    return [serialize_reservation(d) for d in docs]
+
+
 @api_router.delete("/reservations/{reservation_id}")
 async def delete_reservation(reservation_id: str, user: dict = Depends(get_current_user)):
-    if user["role"] != "admin":
-        raise HTTPException(status_code=403, detail="Accesso negato")
-    result = await db.reservations.delete_one({"_id": ObjectId(reservation_id)})
-    if result.deleted_count == 0:
+    doc = await db.reservations.find_one({"_id": ObjectId(reservation_id)})
+    if not doc:
         raise HTTPException(status_code=404, detail="Prenotazione non trovata")
+    if user["role"] != "admin" and doc.get("customer_id") != user["id"]:
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    await db.reservations.delete_one({"_id": ObjectId(reservation_id)})
     return {"message": "Prenotazione eliminata"}
 
 
@@ -871,6 +884,25 @@ async def get_access_logs(user: dict = Depends(get_current_user)):
         }
         for d in docs
     ]
+
+
+@api_router.get("/reports/today")
+async def report_today(user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    now = datetime.now(timezone.utc)
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    docs = await db.orders.find({"created_at": {"$gte": start}}).to_list(1000)
+    revenue = sum(o.get("total", 0.0) for o in docs if o.get("payment_status") in ("pagato", "alla_consegna"))
+    pizzas = sum(it.get("quantity", 0) for o in docs for it in o.get("items", []))
+    delivered = sum(1 for o in docs if o.get("status") == "consegnato")
+    return {
+        "date": start.date().isoformat(),
+        "revenue": round(revenue, 2),
+        "orders_count": len(docs),
+        "delivered_count": delivered,
+        "pizzas_sold": pizzas,
+    }
 
 
 app.include_router(api_router)
