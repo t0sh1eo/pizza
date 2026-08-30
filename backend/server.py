@@ -261,6 +261,50 @@ async def list_riders(user: dict = Depends(get_current_user)):
     return [{"id": str(d["_id"]), "name": d.get("name", "Fattorino"), "email": d["email"]} for d in docs]
 
 
+class RiderIn(BaseModel):
+    name: str
+    email: EmailStr
+    password: str
+
+
+@api_router.post("/riders", status_code=201)
+async def create_rider(body: RiderIn, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    email = body.email.strip().lower()
+    if not body.name.strip():
+        raise HTTPException(status_code=400, detail="Nome obbligatorio")
+    if len(body.password) < 6:
+        raise HTTPException(status_code=400, detail="La password deve avere almeno 6 caratteri")
+    if await db.users.find_one({"email": email}):
+        raise HTTPException(status_code=409, detail="Email già registrata")
+    doc = {
+        "email": email,
+        "password_hash": hash_password(body.password),
+        "name": body.name.strip(),
+        "role": "rider",
+        "created_at": datetime.now(timezone.utc),
+    }
+    result = await db.users.insert_one(doc)
+    return {"id": str(result.inserted_id), "name": doc["name"], "email": email}
+
+
+@api_router.delete("/riders/{rider_id}")
+async def delete_rider(rider_id: str, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Accesso negato")
+    rider = await db.users.find_one({"_id": ObjectId(rider_id), "role": "rider"})
+    if not rider:
+        raise HTTPException(status_code=404, detail="Fattorino non trovato")
+    active = await db.deliveries.count_documents(
+        {"rider_id": rider_id, "status": {"$in": ["assegnata", "in_consegna"]}}
+    )
+    if active > 0:
+        raise HTTPException(status_code=400, detail="Il fattorino ha consegne attive: completale prima di rimuoverlo")
+    await db.users.delete_one({"_id": ObjectId(rider_id)})
+    return {"message": "Fattorino rimosso"}
+
+
 DELIVERY_STATUSES = ("assegnata", "in_consegna", "consegnata")
 
 

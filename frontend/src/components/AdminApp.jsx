@@ -6,6 +6,7 @@ import { WelcomePanel } from "@/components/WelcomePanel";
 import { MenuManager } from "@/components/MenuManager";
 import { OrderManager } from "@/components/OrderManager";
 import { DeliveryManager } from "@/components/DeliveryManager";
+import { RiderManager } from "@/components/RiderManager";
 import { ReservationManager } from "@/components/ReservationManager";
 import { AccessLog } from "@/components/AccessLog";
 import { DailyReport } from "@/components/DailyReport";
@@ -93,6 +94,7 @@ export const AdminApp = () => {
               <OrderManager />
               <MenuManager />
               <DeliveryManager />
+              <RiderManager />
               <ReservationManager />
               <OpeningHoursManager />
               <AccessLog />
