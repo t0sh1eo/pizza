@@ -68,7 +68,7 @@ export const LoginScreen = ({ onSubmit, error, loading }) => {
             <Flame className="h-4.5 w-4.5 h-5 w-5 text-[#d4af37]" strokeWidth={1.5} />
           </span>
           <span className="text-xs uppercase tracking-[0.3em] text-neutral-500 font-body">
-            Forno &amp; Brace · Gestionale
+            Pizzeria Siciliana · Gestionale
           </span>
         </motion.div>
 

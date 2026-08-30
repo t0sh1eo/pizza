@@ -81,6 +81,7 @@ export const OpeningHoursManager = () => {
         dinner_enabled: hours.dinner_enabled,
         dinner_open: hours.dinner_open,
         dinner_close: hours.dinner_close,
+        closed_days: hours.closed_days || [],
       };
       await axios.put(`${API}/settings/hours`, payload, { withCredentials: true });
       setMessage("Orari aggiornati: ordini e prenotazioni seguono i nuovi orari");
@@ -91,6 +92,13 @@ export const OpeningHoursManager = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  const DAYS = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
+
+  const toggleDay = (i) => {
+    const current = hours.closed_days || [];
+    update("closed_days", current.includes(i) ? current.filter((d) => d !== i) : [...current, i]);
   };
 
   if (!hours) return null;
@@ -157,6 +165,36 @@ export const OpeningHoursManager = () => {
           openTestId="dinner-open-input"
           closeTestId="dinner-close-input"
         />
+
+        <div className="flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-5">
+          <p className="text-xs uppercase tracking-[0.2em] text-neutral-500 font-body">
+            Giorni di chiusura settimanale
+          </p>
+          <div className="flex flex-wrap gap-2" data-testid="closed-days-group">
+            {DAYS.map((d, i) => {
+              const active = (hours.closed_days || []).includes(i);
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  data-testid={`closed-day-${i}`}
+                  onClick={() => toggleDay(i)}
+                  aria-pressed={active}
+                  className={`rounded-full border px-4 py-2 text-xs uppercase tracking-[0.15em] font-body transition-colors duration-300 focus:outline-none focus:ring-1 focus:ring-[#d4af37] ${
+                    active
+                      ? "border-[#ff453a]/60 bg-[#ff453a]/10 text-[#ff6b61]"
+                      : "border-white/10 text-neutral-400 hover:border-[#d4af37]/50 hover:text-[#d4af37]"
+                  }`}
+                >
+                  {d}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-neutral-600 font-body">
+            Nei giorni selezionati ordini e prenotazioni sono rifiutati automaticamente.
+          </p>
+        </div>
 
         {error && <p data-testid="hours-error" className="text-sm text-[#ff6b61] font-body">{error}</p>}
         {message && (

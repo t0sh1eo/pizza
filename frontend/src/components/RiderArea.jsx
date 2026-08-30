@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Bike, Eye, EyeOff, Mail, Lock, MapPin, Phone, LogOut, PackageOpen, StickyNote } from "lucide-react";
+import { ArrowLeft, Bike, Eye, EyeOff, Mail, Lock, MapPin, Phone, LogOut, PackageOpen, StickyNote, Bell } from "lucide-react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const ease = [0.16, 1, 0.3, 1];
@@ -18,6 +18,12 @@ const STATUS_STYLES = {
 };
 const NEXT_STATUS = { assegnata: "in_consegna", in_consegna: "consegnata" };
 const NEXT_LABEL = { assegnata: "Presa in carico", in_consegna: "Segna consegnata" };
+
+const urlBase64ToUint8Array = (value) => {
+  const padding = "=".repeat((4 - (value.length % 4)) % 4);
+  const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+};
 
 function formatApiErrorDetail(detail) {
   if (detail == null) return "Credenziali non valide";
@@ -37,6 +43,63 @@ export const RiderArea = () => {
   const [loading, setLoading] = useState(false);
   const [deliveries, setDeliveries] = useState([]);
   const [listLoading, setListLoading] = useState(false);
+  const [pushState, setPushState] = useState("default");
+
+  const subscribePush = useCallback(async () => {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      setPushState("unsupported");
+      return;
+    }
+    try {
+      const { data } = await axios.get(`${API}/push/public-key`);
+      const reg = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("sw timeout")), 8000)),
+      ]);
+      const existing = await reg.pushManager.getSubscription();
+      const sub =
+        existing ||
+        (await Promise.race([
+          reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(data.publicKey),
+          }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("subscribe timeout")), 10000)),
+        ]));
+      if (!sub) {
+        setPushState("default");
+        return;
+      }
+      await axios.post(`${API}/push/subscribe`, sub.toJSON(), { withCredentials: true });
+      setPushState("on");
+    } catch (e) {
+      console.error(e);
+      setPushState(Notification.permission === "denied" ? "denied" : "default");
+    }
+  }, []);
+
+  const enablePush = async () => {
+    const permission = await Notification.requestPermission();
+    if (permission === "granted") {
+      await subscribePush();
+    } else {
+      setPushState("denied");
+    }
+  };
+
+  useEffect(() => {
+    if (!rider || !("Notification" in window)) {
+      if (rider) setPushState("unsupported");
+      return;
+    }
+    if (Notification.permission === "granted") {
+      subscribePush();
+    } else if (Notification.permission === "denied") {
+      setPushState("denied");
+    } else {
+      setPushState("default");
+    }
+  }, [rider, subscribePush]);
 
   const loadDeliveries = useCallback(async () => {
     setListLoading(true);
@@ -136,7 +199,7 @@ export const RiderArea = () => {
               <Bike className="h-5 w-5 text-[#d4af37]" strokeWidth={1.5} />
             </span>
             <span className="text-xs uppercase tracking-[0.3em] text-neutral-500 font-body">
-              Forno &amp; Brace · Fattorini
+              Pizzeria Siciliana · Fattorini
             </span>
           </div>
 
@@ -249,6 +312,28 @@ export const RiderArea = () => {
             <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
             Home
           </Link>
+          {pushState === "default" && (
+            <button
+              data-testid="enable-push-button"
+              onClick={enablePush}
+              className="inline-flex items-center gap-2 rounded-full border border-[#d4af37]/40 bg-[#d4af37]/10 px-5 py-2.5 text-xs uppercase tracking-[0.2em] text-[#d4af37] font-body transition-colors duration-300 hover:bg-[#d4af37] hover:text-[#0a0a0a] focus:outline-none focus:ring-1 focus:ring-[#d4af37]"
+            >
+              <Bell className="h-3.5 w-3.5" strokeWidth={1.5} />
+              Attiva Notifiche
+            </button>
+          )}
+          {pushState === "on" && (
+            <span data-testid="push-active-chip" className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-5 py-2.5 text-xs uppercase tracking-[0.2em] text-emerald-400 font-body">
+              <Bell className="h-3.5 w-3.5" strokeWidth={1.5} />
+              Notifiche attive
+            </span>
+          )}
+          {pushState === "denied" && (
+            <span data-testid="push-denied-chip" className="inline-flex items-center gap-2 rounded-full border border-white/10 px-5 py-2.5 text-xs uppercase tracking-[0.2em] text-neutral-500 font-body">
+              <Bell className="h-3.5 w-3.5" strokeWidth={1.5} />
+              Notifiche bloccate dal browser
+            </span>
+          )}
           <button
             data-testid="rider-logout-button"
             onClick={handleLogout}

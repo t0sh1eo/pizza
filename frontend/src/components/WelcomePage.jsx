@@ -56,14 +56,14 @@ export const WelcomePage = () => (
         <Flame className="h-5 w-5 text-[#d4af37]" strokeWidth={1.5} />
       </span>
       <span className="text-xs uppercase tracking-[0.35em] text-neutral-500 font-body">
-        Forno &amp; Brace
+        Pizzeria Siciliana
       </span>
     </motion.div>
 
     <h1 className="text-center font-heading text-5xl md:text-6xl leading-[1.05] tracking-tight text-white">
       <MaskedLine delay={0.3}>Benvenuto in</MaskedLine>
       <MaskedLine delay={0.45}>
-        <span className="italic text-[#d4af37]">Forno &amp; Brace</span>
+        <span className="italic text-[#d4af37]">Pizzeria Siciliana</span>
       </MaskedLine>
     </h1>
 

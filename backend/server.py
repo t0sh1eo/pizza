@@ -354,6 +354,15 @@ async def create_delivery(body: DeliveryIn, user: dict = Depends(get_current_use
     }
     result = await db.deliveries.insert_one(doc)
     doc["_id"] = result.inserted_id
+    await notify_rider(
+        body.rider_id,
+        {
+            "type": "delivery_assigned",
+            "title": "Nuova consegna assegnata",
+            "body": f"{doc['customer_name']} · {doc['address']}",
+            "url": "/consegne",
+        },
+    )
     return serialize_delivery(doc)
 
 
@@ -628,6 +637,8 @@ async def create_order_checkout(body: CheckoutIn, user: dict = Depends(get_curre
         raise HTTPException(status_code=400, detail="Orario di consegna non valido")
     hours = await get_hours()
     now_local = datetime.now(ZoneInfo("Europe/Rome"))
+    if now_local.weekday() in hours.get("closed_days", []):
+        raise HTTPException(status_code=400, detail="Oggi la pizzeria è chiusa (giorno di riposo)")
     if body.delivery_time and body.delivery_time != "asap":
         target = now_local.replace(
             hour=int(body.delivery_time[:2]), minute=int(body.delivery_time[3:]), second=0, microsecond=0
@@ -844,6 +855,15 @@ async def assign_rider(order_id: str, body: AssignRiderIn, user: dict = Depends(
         {"_id": ObjectId(order_id)},
         {"$set": {"status": "in_consegna", "rider_id": body.rider_id, "rider_name": rider.get("name", "Fattorino")}},
     )
+    await notify_rider(
+        body.rider_id,
+        {
+            "type": "delivery_assigned",
+            "title": "Nuova consegna assegnata",
+            "body": f"{order.get('customer_name', '')} · {order.get('address', '')} {order.get('street_number', '')}".strip(),
+            "url": "/consegne",
+        },
+    )
     doc = await db.orders.find_one({"_id": ObjectId(order_id)})
     return serialize_order(doc)
 
@@ -889,6 +909,8 @@ async def create_reservation(body: ReservationIn, user: dict = Depends(get_curre
     )
     if target <= datetime.now(ZoneInfo("Europe/Rome")):
         raise HTTPException(status_code=400, detail="Data o orario già passati")
+    if target.weekday() in hours.get("closed_days", []):
+        raise HTTPException(status_code=400, detail="La pizzeria è chiusa in quel giorno (giorno di riposo)")
     if not _within_hours(hours, target):
         raise HTTPException(status_code=400, detail="Orario fuori dagli orari di apertura della pizzeria")
     is_customer = user["role"] == "customer"
@@ -1018,7 +1040,7 @@ async def export_report_today(format: str = "csv", user: dict = Depends(get_curr
 
         buf = io.StringIO()
         w = csv.writer(buf)
-        w.writerow(["Report Serata - Forno & Brace", date_str])
+        w.writerow(["Report Serata - Pizzeria Siciliana", date_str])
         w.writerow(["Incasso (EUR)", f"{revenue:.2f}"])
         w.writerow(["Ordini", len(docs)])
         w.writerow(["Consegnati", delivered])
@@ -1040,7 +1062,7 @@ async def export_report_today(format: str = "csv", user: dict = Depends(get_curr
         pdf = FPDF()
         pdf.add_page()
         pdf.set_font("helvetica", "B", 18)
-        pdf.cell(0, 12, "Report Serata - Forno & Brace", new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(0, 12, "Report Serata - Pizzeria Siciliana", new_x="LMARGIN", new_y="NEXT")
         pdf.set_font("helvetica", "", 11)
         pdf.cell(0, 8, f"Data: {date_str}", new_x="LMARGIN", new_y="NEXT")
         pdf.ln(4)
@@ -1070,6 +1092,74 @@ async def export_report_today(format: str = "csv", user: dict = Depends(get_curr
     raise HTTPException(status_code=400, detail="Formato non valido (usa csv o pdf)")
 
 
+# --- Notifiche Push (Web Push / VAPID) ---
+import asyncio
+import json
+from py_vapid import Vapid
+from pywebpush import webpush, WebPushException
+
+VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "")
+VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "")
+VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:admin@pizzeriasiciliana.it")
+
+
+class PushKeys(BaseModel):
+    p256dh: str
+    auth: str
+
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: str
+    keys: PushKeys
+
+
+@api_router.get("/push/public-key")
+async def push_public_key():
+    return {"publicKey": VAPID_PUBLIC_KEY}
+
+
+@api_router.post("/push/subscribe", status_code=204)
+async def push_subscribe(body: PushSubscriptionIn, user: dict = Depends(get_current_user)):
+    await db.push_subscriptions.update_one(
+        {"user_id": user["id"], "endpoint": body.endpoint},
+        {"$set": {"user_id": user["id"], "endpoint": body.endpoint, "keys": body.keys.dict()}},
+        upsert=True,
+    )
+    return None
+
+
+async def send_push(subscription: dict, message: dict) -> None:
+    info = {"endpoint": subscription["endpoint"], "keys": subscription["keys"]}
+    vapid = Vapid.from_string(VAPID_PRIVATE_KEY)
+
+    def send_blocking():
+        return webpush(
+            subscription_info=info,
+            data=json.dumps(message),
+            vapid_private_key=vapid,
+            vapid_claims={"sub": VAPID_SUBJECT},
+            ttl=3600,
+        )
+
+    try:
+        await asyncio.to_thread(send_blocking)
+    except WebPushException as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status in (404, 410):
+            await db.push_subscriptions.delete_one({"_id": subscription["_id"]})
+        else:
+            logger.warning("push failed status=%s: %s", status, exc)
+    except Exception as exc:
+        logger.warning("push error: %s", exc)
+
+
+async def notify_rider(rider_id: str, message: dict) -> None:
+    if not VAPID_PRIVATE_KEY:
+        return
+    async for subscription in db.push_subscriptions.find({"user_id": rider_id}):
+        await send_push(subscription, message)
+
+
 # --- Orari di Apertura ---
 from zoneinfo import ZoneInfo
 
@@ -1080,6 +1170,7 @@ DEFAULT_HOURS = {
     "dinner_enabled": True,
     "dinner_open": "18:30",
     "dinner_close": "23:30",
+    "closed_days": [],
 }
 
 
@@ -1124,13 +1215,15 @@ class HoursIn(BaseModel):
     dinner_enabled: bool
     dinner_open: str
     dinner_close: str
+    closed_days: list[int] = []
 
 
 @api_router.get("/settings/hours")
 async def get_opening_hours():
     hours = await get_hours()
     now_local = datetime.now(ZoneInfo("Europe/Rome"))
-    return {**hours, "is_open_now": _within_hours(hours, now_local)}
+    is_open = now_local.weekday() not in hours.get("closed_days", []) and _within_hours(hours, now_local)
+    return {**hours, "is_open_now": is_open}
 
 
 @api_router.put("/settings/hours")
@@ -1144,6 +1237,8 @@ async def set_opening_hours(body: HoursIn, user: dict = Depends(get_current_user
         raise HTTPException(status_code=400, detail="Il pranzo deve aprire prima di chiudere")
     if body.dinner_enabled and body.dinner_open >= body.dinner_close:
         raise HTTPException(status_code=400, detail="La cena deve aprire prima di chiudere")
+    if any(d < 0 or d > 6 for d in body.closed_days):
+        raise HTTPException(status_code=400, detail="Giorno di chiusura non valido")
     await db.settings.update_one(
         {"key": "opening_hours"},
         {"$set": {"key": "opening_hours", **body.dict()}},
@@ -1216,6 +1311,9 @@ async def seed_rider():
 async def startup():
     await db.users.create_index("email", unique=True)
     await db.login_attempts.create_index("identifier")
+    await db.push_subscriptions.create_index(
+        [("user_id", 1), ("endpoint", 1)], unique=True
+    )
     await seed_admin()
     await seed_rider()
 

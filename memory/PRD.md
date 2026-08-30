@@ -39,11 +39,14 @@ Pagina di Login riservata all'Amministratore per un'applicazione di gestione piz
 - 2026-08-30: Orari di Apertura — settings configurabili (pranzo e cena con toggle e orari, timezone Europe/Rome). GET /api/settings/hours (pubblico, con is_open_now), PUT admin con validazione. Enforcement server: ordini "prima possibile" rifiutati a pizzeria chiusa, slot/orari prenotazione fuori turno rifiutati (400). UI: sezione "Orari di Apertura" nel gestionale con badge Aperta/Chiusa ora; checkout cliente filtra le fasce orarie sui turni, nasconde "Prima possibile" a chiusura e mostra avviso.
 - 2026-08-30: Gestione Fattorini — POST /api/riders (admin: nome, email, password ≥6, 409 duplicati) e DELETE /api/riders/{id} (bloccato se consegne attive). UI: sezione "Gestione Fattorini" nel gestionale con form di creazione (toggle password) e rimozione con conferma; il nuovo fattorino accede subito all'Area Consegne.
 - 2026-08-30: PWA — manifest.json (nome "Pizzeria Siciliana", standalone, theme #0a0a0a, icone 192/512 + maskable), service worker (app shell cache, network-first per navigazioni, cache-first asset statici, API mai in cache), icone personalizzate generate (pizza oro su nero), meta Apple (apple-touch-icon 180, web-app-capable, title) e titolo pagina aggiornati. Installabile da Android ("Aggiungi a schermata Home") e iOS (Condividi → Aggiungi a Home).
+- 2026-08-30: Allineamento Brand — "Pizzeria Siciliana" ovunque nell'interfaccia (home, login admin, area cliente, area fattorini, export PDF/CSV).
+- 2026-08-30: Giorni di Chiusura — closed_days (0=lun..6=dom) nelle settings, chips Lun-Dom nel gestionale, enforcement server su ordini e prenotazioni (400 "giorno di riposo"), fasce checkout filtrate.
+- 2026-08-30: Notifiche Push Web (VAPID + pywebpush) — GET /api/push/public-key, POST /api/push/subscribe (rider), notify_rider() su assegnazione consegna (da ordine e manuale), cleanup subscription morte (404/410), SW con listener push + notificationclick (apre /consegne). UI rider: auto-iscrizione se permesso concesso, bottone "Attiva Notifiche", chip di stato. NOTA: nel browser di test le notifiche sono bloccate — consegna reale da verificare su smartphone (iOS richiede app installata in Home, iOS 16.4+).
 
 ## Backlog
 - P0: —
 - P1: Notifiche email cliente (conferma ordine / in consegna / prenotazione confermata) con Resend
-- P2: Cambio password/PIN self-service, refresh token rotation UI, riordino pizze drag&drop, giorni di chiusura settimanale, filtri registro accessi, allineare brand in-app "Forno & Brace" → "Pizzeria Siciliana" se desiderato
+- P2: Cambio password/PIN self-service, refresh token rotation UI, riordino pizze drag&drop, filtri registro accessi, push anche per clienti (ordine in consegna)
 
 ## Prossimi task
 1. Dashboard ordini in tempo reale

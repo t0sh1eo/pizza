@@ -199,6 +199,8 @@ export const CustomerMenu = () => {
     const cursor = new Date(start);
     const inWindow = (d) => {
       if (!hours) return true;
+      const jsDay = (d.getDay() + 6) % 7;
+      if ((hours.closed_days || []).includes(jsDay)) return false;
       const t = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
       return (
         (hours.lunch_enabled && hours.lunch_open <= t && t <= hours.lunch_close) ||
@@ -303,7 +305,7 @@ export const CustomerMenu = () => {
             transition={{ duration: 0.7, ease }}
             className="mt-10 w-full max-w-md rounded-2xl border border-white/10 bg-white/[0.04] p-8 md:p-12 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_40px_120px_-20px_rgba(0,0,0,0.8)]"
           >
-            <p className="text-xs uppercase tracking-[0.3em] text-neutral-500 font-body">Forno &amp; Brace · Clienti</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-neutral-500 font-body">Pizzeria Siciliana · Clienti</p>
             <h1 className="mt-3 font-heading text-4xl md:text-5xl leading-[1.05] tracking-tight text-white">
               Ordina la tua <span className="italic text-[#d4af37]">Pizza</span>
             </h1>
@@ -403,7 +405,7 @@ export const CustomerMenu = () => {
             transition={{ duration: 0.6, ease }}
             className="mt-10"
           >
-            <p className="text-xs uppercase tracking-[0.3em] text-neutral-500 font-body">Forno &amp; Brace · Menù</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-neutral-500 font-body">Pizzeria Siciliana · Menù</p>
             <h1 className="mt-3 font-heading text-4xl md:text-5xl tracking-tight text-white" data-testid="customer-greeting">
               Ciao, <span className="italic text-[#d4af37]">{customer.name}</span>
             </h1>
