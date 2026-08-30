@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
-import { AnimatePresence } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import "@/App.css";
 import { LoginScreen } from "@/components/LoginScreen";
 import { WelcomePanel } from "@/components/WelcomePanel";
+import { MenuManager } from "@/components/MenuManager";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -77,7 +78,13 @@ function App() {
       />
       <div className="grain-overlay" aria-hidden="true" />
 
-      <main className="relative z-10 flex min-h-screen w-full items-center justify-center px-4 py-12">
+      <main
+        className={
+          user
+            ? "relative z-10 mx-auto flex w-full max-w-6xl flex-col items-center gap-16 px-4 py-16 md:py-20"
+            : "relative z-10 flex min-h-screen w-full items-center justify-center px-4 py-12"
+        }
+      >
         {user === undefined ? (
           <div data-testid="session-loading" className="text-xs uppercase tracking-[0.3em] text-neutral-500 font-body">
             Verifica sessione…
@@ -85,7 +92,17 @@ function App() {
         ) : (
           <AnimatePresence mode="wait">
             {user ? (
-              <WelcomePanel key="panel" user={user} onLogout={handleLogout} loggingOut={loggingOut} />
+              <motion.div
+                key="panel"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.6 }}
+                className="flex w-full flex-col items-center gap-16"
+              >
+                <WelcomePanel user={user} onLogout={handleLogout} loggingOut={loggingOut} />
+                <MenuManager />
+              </motion.div>
             ) : (
               <LoginScreen key="login" onSubmit={handleLogin} error={error} loading={loading} />
             )}

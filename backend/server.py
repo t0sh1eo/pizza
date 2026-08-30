@@ -6,14 +6,16 @@ load_dotenv(ROOT_DIR / ".env")
 
 import os
 import re
+import uuid
 import logging
 import bcrypt
 import jwt
+import requests
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
 from bson import ObjectId
-from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends, UploadFile, File
 from pydantic import BaseModel, EmailStr
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -167,6 +169,159 @@ async def logout(response: Response):
     response.delete_cookie("access_token", path="/")
     response.delete_cookie("refresh_token", path="/")
     return {"message": "Logout effettuato"}
+
+
+# --- Object storage (foto pizze) ---
+STORAGE_BASE = (os.environ.get("INTEGRATION_PROXY_URL") or "").strip() or "https://integrations.emergentagent.com"
+STORAGE_URL = STORAGE_BASE.rstrip("/") + "/objstore/api/v1/storage"
+APP_NAME = "gestionale-pizzeria"
+storage_key = None
+
+
+def init_storage(force: bool = False) -> str:
+    global storage_key
+    if storage_key and not force:
+        return storage_key
+    resp = requests.post(
+        f"{STORAGE_URL}/init",
+        json={"emergent_key": os.environ.get("EMERGENT_LLM_KEY")},
+        timeout=30,
+    )
+    resp.raise_for_status()
+    storage_key = resp.json()["storage_key"]
+    return storage_key
+
+
+def put_object(path: str, data: bytes, content_type: str) -> dict:
+    resp = requests.put(
+        f"{STORAGE_URL}/objects/{path}",
+        headers={"X-Storage-Key": init_storage(), "Content-Type": content_type},
+        data=data,
+        timeout=120,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
+def get_object(path: str):
+    resp = requests.get(
+        f"{STORAGE_URL}/objects/{path}",
+        headers={"X-Storage-Key": init_storage()},
+        timeout=60,
+    )
+    resp.raise_for_status()
+    return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
+
+
+# --- Gestione Menu ---
+class PizzaIn(BaseModel):
+    name: str
+    description: str = ""
+    price: float
+    ingredients: list[str] = []
+    image_path: Optional[str] = None
+
+
+def serialize_pizza(doc: dict) -> dict:
+    created = doc.get("created_at")
+    return {
+        "id": str(doc["_id"]),
+        "name": doc["name"],
+        "description": doc.get("description", ""),
+        "price": doc["price"],
+        "ingredients": doc.get("ingredients", []),
+        "image_path": doc.get("image_path"),
+        "created_at": created.isoformat() if created else None,
+    }
+
+
+@api_router.get("/pizzas")
+async def list_pizzas():
+    docs = await db.pizzas.find().sort("name", 1).to_list(500)
+    return [serialize_pizza(d) for d in docs]
+
+
+@api_router.post("/pizzas", status_code=201)
+async def create_pizza(body: PizzaIn, user: dict = Depends(get_current_user)):
+    doc = {
+        "name": body.name.strip(),
+        "description": body.description.strip(),
+        "price": round(body.price, 2),
+        "ingredients": [i.strip() for i in body.ingredients if i.strip()],
+        "image_path": body.image_path,
+        "created_at": datetime.now(timezone.utc),
+    }
+    result = await db.pizzas.insert_one(doc)
+    doc["_id"] = result.inserted_id
+    return serialize_pizza(doc)
+
+
+@api_router.put("/pizzas/{pizza_id}")
+async def update_pizza(pizza_id: str, body: PizzaIn, user: dict = Depends(get_current_user)):
+    update = {
+        "name": body.name.strip(),
+        "description": body.description.strip(),
+        "price": round(body.price, 2),
+        "ingredients": [i.strip() for i in body.ingredients if i.strip()],
+        "image_path": body.image_path,
+    }
+    result = await db.pizzas.update_one({"_id": ObjectId(pizza_id)}, {"$set": update})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Pizza non trovata")
+    doc = await db.pizzas.find_one({"_id": ObjectId(pizza_id)})
+    return serialize_pizza(doc)
+
+
+@api_router.delete("/pizzas/{pizza_id}")
+async def delete_pizza(pizza_id: str, user: dict = Depends(get_current_user)):
+    doc = await db.pizzas.find_one({"_id": ObjectId(pizza_id)})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Pizza non trovata")
+    await db.pizzas.delete_one({"_id": ObjectId(pizza_id)})
+    if doc.get("image_path"):
+        await db.files.update_one(
+            {"storage_path": doc["image_path"]}, {"$set": {"is_deleted": True}}
+        )
+    return {"message": "Pizza eliminata"}
+
+
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+
+@api_router.post("/upload", status_code=201)
+async def upload_image(file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    if file.content_type not in ALLOWED_IMAGE_TYPES:
+        raise HTTPException(status_code=400, detail="Formato immagine non supportato (usa JPG, PNG o WebP)")
+    data = await file.read()
+    if len(data) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=400, detail="Immagine troppo grande (max 5 MB)")
+    ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else "jpg"
+    path = f"{APP_NAME}/uploads/{uuid.uuid4()}.{ext}"
+    result = put_object(path, data, file.content_type)
+    await db.files.insert_one(
+        {
+            "storage_path": result["path"],
+            "original_filename": file.filename,
+            "content_type": file.content_type,
+            "size": result["size"],
+            "is_deleted": False,
+            "created_at": datetime.now(timezone.utc),
+        }
+    )
+    return {"path": result["path"]}
+
+
+@api_router.get("/files/{path:path}")
+async def serve_file(path: str):
+    record = await db.files.find_one({"storage_path": path, "is_deleted": False})
+    if not record:
+        raise HTTPException(status_code=404, detail="File non trovato")
+    try:
+        data, content_type = get_object(path)
+    except Exception:
+        raise HTTPException(status_code=404, detail="File non trovato")
+    return Response(content=data, media_type=record.get("content_type", content_type))
 
 
 app.include_router(api_router)

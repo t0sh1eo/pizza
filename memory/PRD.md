@@ -22,13 +22,14 @@ Pagina di Login riservata all'Amministratore per un'applicazione di gestione piz
 
 ## Implementato (cronologia)
 - 2026-08-30: Login reale JWT + PIN con backend, seed admin (admin@pizzeria.it), schermata login award-style con reveal animato del titolo, pannello benvenuto con logout, lockout brute-force.
+- 2026-08-30: Gestione Menu — CRUD pizze (nome, descrizione, prezzo, ingredienti, foto) con upload immagini su object storage Emergent (max 5 MB, JPG/PNG/WebP), servite via GET /api/files/{path}. Endpoint: GET/POST /api/pizzas, PUT/DELETE /api/pizzas/{id}, POST /api/upload. UI: sezione "Le tue Pizze" nel pannello admin con dialog di creazione/modifica, eliminazione con conferma, empty state.
 
 ## Backlog
 - P0: —
-- P1: Gestione menu pizze (CRUD), Gestione ordini, Gestione prenotazioni tavoli
-- P2: Cambio password/PIN self-service, log accessi, ruoli staff multipli, refresh token rotation UI
+- P1: Gestione ordini, Gestione prenotazioni tavoli
+- P2: Cambio password/PIN self-service, log accessi, ruoli staff multipli, refresh token rotation UI, riordino pizze drag&drop, disponibilità pizza (disponibile/esaurita)
 
 ## Prossimi task
 1. Dashboard ordini in tempo reale
-2. CRUD menu con prezzi e foto
-3. Registro accessi amministratore
+2. Registro accessi amministratore
+3. Prenotazioni tavoli con calendario
