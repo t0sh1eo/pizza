@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
-import { Bike, UserPlus, Trash2, Eye, EyeOff, KeyRound } from "lucide-react";
+import { Bike, UserPlus, Trash2, Eye, EyeOff, KeyRound, CheckCircle2 } from "lucide-react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const ease = [0.16, 1, 0.3, 1];
@@ -198,6 +198,13 @@ export const RiderManager = () => {
                 <div>
                   <p className="font-heading text-xl tracking-tight text-white">{r.name}</p>
                   <p className="text-xs text-neutral-400 font-body">{r.email}</p>
+                  <p
+                    data-testid={`rider-weekly-${r.id}`}
+                    className="mt-1.5 flex items-center gap-1.5 text-xs text-emerald-400 font-body"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    {r.weekly_completed || 0} {r.weekly_completed === 1 ? "consegna completata" : "consegne completate"} questa settimana
+                  </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-3">

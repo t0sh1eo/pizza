@@ -257,8 +257,34 @@ async def rider_login(body: RiderLoginRequest, request: Request, response: Respo
 async def list_riders(user: dict = Depends(get_current_user)):
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Accesso negato")
+    now_rome = datetime.now(ZoneInfo("Europe/Rome"))
+    week_start_rome = (now_rome - timedelta(days=now_rome.weekday())).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    week_start_utc = week_start_rome.astimezone(timezone.utc)
     docs = await db.users.find({"role": "rider"}).to_list(100)
-    return [{"id": str(d["_id"]), "name": d.get("name", "Fattorino"), "email": d["email"]} for d in docs]
+    result = []
+    for d in docs:
+        rider_id = str(d["_id"])
+        weekly = await db.deliveries.count_documents(
+            {
+                "rider_id": rider_id,
+                "status": "consegnata",
+                "$or": [
+                    {"completed_at": {"$gte": week_start_utc}},
+                    {"completed_at": {"$exists": False}, "created_at": {"$gte": week_start_utc}},
+                ],
+            }
+        )
+        result.append(
+            {
+                "id": rider_id,
+                "name": d.get("name", "Fattorino"),
+                "email": d["email"],
+                "weekly_completed": weekly,
+            }
+        )
+    return result
 
 
 class RiderIn(BaseModel):
@@ -412,6 +438,10 @@ async def update_delivery_status(delivery_id: str, body: DeliveryStatusIn, user:
         raise HTTPException(status_code=403, detail="Accesso negato")
     await db.deliveries.update_one({"_id": ObjectId(delivery_id)}, {"$set": {"status": body.status}})
     doc["status"] = body.status
+    if body.status == "consegnata":
+        await db.deliveries.update_one(
+            {"_id": ObjectId(delivery_id)}, {"$set": {"completed_at": datetime.now(timezone.utc)}}
+        )
     if body.status == "consegnata" and doc.get("order_id"):
         await db.orders.update_one(
             {"_id": ObjectId(doc["order_id"])}, {"$set": {"status": "consegnato"}}
